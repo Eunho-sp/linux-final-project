@@ -1,0 +1,12 @@
+# 실행 파일
+server
+client
+*.o
+
+# 실행 중에 생기는 파일
+lockers.db
+# 소켓 파일: 이름을 정하면 아래 줄을 그 이름으로 바꾼다
+locker_socket
+
+# 안내문 등 PDF는 저장소에 올리지 않는다
+*.pdf
