@@ -1,0 +1,103 @@
+/*
+ * locker.h - 사물함 관리 시스템 공통 헤더 (담당: B)
+ *
+ * 모든 .c 파일이 이 헤더를 include 한다.
+ * 내용: 파일 이름, 크기 상수, 레코드 구조체, 요청 종류, 결과 코드, 함수 선언
+ */
+
+#ifndef LOCKERH
+#define LOCKERH
+
+/* ---------- 파일 이름 ---------- */
+#define DBFILE      "lockers.db"   /* 사물함 레코드를 저장하는 파일 (4장 레코드 입출력) */
+#define SOCKETFILE  "locker_socket"  /* 유닉스 도메인 소켓 주소로 쓰는 파일 (13장). .gitignore와 같은 이름 */
+
+/* ---------- 크기 상수 (14절 "정할 것": A와 확정 후 수정) ---------- */
+#define LOCKERCOUNT  10   /* 기본 사물함 수. 서버 실행 인자로 받기로 하면 server.c에서 덮어쓴다 */
+#define PASSWORDLEN  16   /* 비밀번호 최대 글자 수 (NULL 문자 제외) */
+#define CONTENTLEN   64   /* 내용물 최대 글자 수 (NULL 문자 제외) */
+#define MSGLEN      256   /* 소켓으로 주고받는 메시지 한 개의 최대 길이 */
+
+/* ---------- 레코드 구조체 (가이드 5절) ----------
+ * lockers.db 안에 이 구조체가 사물함 수만큼 연속으로 저장된다.
+ * n번 사물함은 파일의 (n-1) * sizeof(struct locker) 위치에 있다.
+ * 필드를 추가하면 레코드 크기가 바뀌므로 기존 lockers.db를 지우고 다시 만들어야 한다.
+ */
+struct locker {
+    int  id;                          /* 사물함 번호, 1부터 시작 */
+    int  inUse;                      /* 0: 빈 칸, 1: 할당됨 */
+    char password[PASSWORDLEN + 1];  /* 비밀번호 문자열 (+1은 NULL 문자 자리) */
+    char content[CONTENTLEN + 1];    /* 내용물 문자열 */
+};
+
+/* ---------- 요청 종류 (가이드 7절) ----------
+ * 클라이언트가 서버로 가장 먼저 보내는 문자열.
+ * server.c의 요청 분기에서 strcmp로 비교한다.
+ */
+#define REQLIST    "LIST"    /* 조회        (list.c)   */
+#define REQASSIGN  "ASSIGN"  /* 할당        (assign.c) */
+#define REQOPEN    "OPEN"    /* 열기        (access.c) */
+#define REQSAVE    "SAVE"    /* 내용물 저장 (access.c) */
+#define REQCLOSE   "CLOSE"   /* 닫기        (access.c) */
+#define REQQUIT    "QUIT"    /* 종료        (server.c) */
+
+/* ---------- 결과 코드 (가이드 7절) ----------
+ * 서버가 요청 처리 후 가장 먼저 보내는 문자열.
+ */
+#define RESOK             "OK"             /* 성공 */
+#define RESBADID          "BADID"          /* 사물함 번호가 범위 밖 */
+#define RESASSIGNED       "ASSIGNED"       /* 할당: 이미 할당된 칸 */
+#define RESEMPTY          "EMPTY"          /* 열기: 할당되지 않은 빈 칸 */
+#define RESBUSY           "BUSY"           /* 열기: 다른 사용자가 사용 중 (잠금 실패) */
+#define RESWRONGPASSWORD  "WRONGPASSWORD"  /* 열기: 비밀번호 틀림 */
+#define RESNOTOPEN        "NOTOPEN"        /* 저장/닫기: 열어 둔 사물함이 없음 */
+#define RESALREADYOPEN    "ALREADYOPEN"    /* 열기: 이미 다른 칸을 열어 둔 상태 (가이드 8절) */
+
+/* 여러 줄 응답(조회)의 마지막에 보내는 끝 표시 */
+#define RESEND  "END"
+
+/* ---------- common.c: 공통 함수 (가이드 6절) ---------- */
+
+/* 메시지 송수신. 성공 0, 실패(상대가 끊김 등) -1 */
+int sendMessage(int sock, const char *message);
+int recvMessage(int sock, char *buffer, int size);
+
+/* 레코드 읽기/쓰기. id는 1부터. 성공 0, 실패 -1 */
+int readLocker(int fd, int id, struct locker *locker);
+int writeLocker(int fd, int id, const struct locker *locker);
+
+/* 레코드 잠금. 성공 0, 이미 다른 프로세스가 잠갔으면 -1 */
+int lockLocker(int fd, int id);
+int unlockLocker(int fd, int id);
+
+/* lockers.db가 없으면 빈 레코드 count개로 만든다. 성공 0, 실패 -1 */
+int initDb(const char *path, int count);
+
+/* 파일 크기를 레코드 크기로 나눠 사물함 수를 돌려준다. 실패 -1 */
+int lockerCount(int fd);
+
+/* 표준 입력에서 한 줄을 읽고 끝의 개행 문자를 지운다. 성공 0, EOF -1 (클라이언트 입력용) */
+int readLine(char *buffer, int size);
+
+/* ---------- access.c: 열기 / 내용물 저장 / 닫기 (담당: B) ----------
+ * opened: 현재 열어 둔 사물함 번호를 담는 변수의 주소. 0이면 열어 둔 칸이 없다.
+ *            server.c(자식 프로세스)와 client.c가 각자 변수를 하나 두고 주소를 넘긴다.
+ * 반환값: 0 정상, -1 통신 실패(상대가 끊김) -> 호출한 쪽이 연결을 정리한다.
+ */
+
+/* 서버 쪽 */
+int serverOpen(int sock, int fd, int *opened);
+int serverSave(int sock, int fd, int *opened);
+int serverClose(int sock, int fd, int *opened);
+
+/* 비밀번호 비교. 일치 1, 불일치 0 */
+int checkPassword(const struct locker *record, const char *password);
+
+/* 클라이언트 쪽 */
+int clientOpen(int sock, int *opened);
+int clientSave(int sock);
+int clientClose(int sock, int *opened);
+
+/* ---------- list.c, assign.c: A가 자기 함수 선언을 아래에 한 줄씩 추가 ---------- */
+
+#endif /* LOCKERH */
