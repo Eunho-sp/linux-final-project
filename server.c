@@ -9,8 +9,10 @@
 #include <sys/un.h>
 #include "locker.h"
 
+#define DEFAULT_PROTOCOL 0    /* socket 의 세 번째 인자. 13장 cserver.c 6행과 같다 */
+
 /*
- * server.c : 사물함 서버
+ * server.c : 사물함 서버 (담당: A)
  *
  * 하는 일
  *   1. lockers.db 파일을 준비한다.
@@ -22,6 +24,9 @@
  * 강의자료 13장 cserver.c 와 같은 구조다.
  * 다른 점은 자식이 요청을 한 번만 처리하고 끝나는 게 아니라
  * 반복문으로 계속 처리한다는 것 하나다.
+ *
+ * 공통 함수(common.c)와 기능 함수는 시스템 호출처럼
+ * 성공하면 0, 실패하면 -1 을 돌려준다.
  */
 
 /*
@@ -32,7 +37,9 @@
 void serve(int connfd)
 {
     int dbfd;
-    char req[maxl];
+    int opened=0;    /* 이 클라이언트가 지금 열어 둔 사물함 번호. 0 이면 없음 */
+    int r;
+    char req[MSGLEN];
 
     /*
      * 자식 프로세스마다 lockers.db 를 직접 open 한다.
@@ -40,10 +47,10 @@ void serve(int connfd)
      * 자식마다 자기 fd 를 따로 가지고 있어야 한다.
      * 읽기와 쓰기를 다 하므로 O_RDWR (4장 dbupdate.c).
      */
-    dbfd = open(db,O_RDWR);
+    dbfd = open(DBFILE,O_RDWR);
     if(dbfd==-1)
     {
-        perror(db);
+        perror(DBFILE);
         close(connfd);
         exit(2);
     }
@@ -54,10 +61,10 @@ void serve(int connfd)
     {
         /*
          * 클라이언트가 보낸 요청 종류를 읽는다.
-         * recvm 가 0 을 돌려주면 읽기에 실패한 것이다.
+         * -1 이면 읽기에 실패한 것이다.
          * 클라이언트가 Ctrl-C 등으로 끊긴 경우이므로 반복문을 나간다.
          */
-        if(recvm(connfd,req)==0)
+        if(recvmessage(connfd,req,sizeof(req))==-1)
         {
             break;
         }
@@ -65,28 +72,39 @@ void serve(int connfd)
         /*
          * 요청 종류에 따라 해당 기능 함수를 부른다. (요청 분기)
          * 기능을 추가하면 여기에 else if 한 줄을 추가한다.
+         *
+         * &opened : 변수의 주소를 넘긴다.
+         * 열기 함수가 이 변수에 번호를 적고, 닫기 함수가 0 으로 되돌린다.
+         * 조회와 할당은 이 값을 보고 "열어 둔 상태" 면 거절한다.
          */
-        if(strcmp(req,rlist)==0)
+        r = 0;
+        if(strcmp(req,REQLIST)==0)
         {
-            listserver(connfd,dbfd);
+            r = serverlist(connfd,dbfd,&opened);
         }
-        else if(strcmp(req,rassign)==0)
+        else if(strcmp(req,REQASSIGN)==0)
         {
-            assignserver(connfd,dbfd);
+            r = serverassign(connfd,dbfd,&opened);
         }
-        else if(strcmp(req,ropen)==0)
+        else if(strcmp(req,REQOPEN)==0)
         {
-            openserver(connfd,dbfd);
+            r = serveropen(connfd,dbfd,&opened);
         }
-        else if(strcmp(req,rsave)==0)
+        else if(strcmp(req,REQSAVE)==0)
         {
-            saveserver(connfd,dbfd);
+            r = serversave(connfd,dbfd,&opened);
         }
-        else if(strcmp(req,rclose)==0)
+        else if(strcmp(req,REQCLOSE)==0)
         {
-            closeserver(connfd,dbfd);
+            r = serverclose(connfd,dbfd,&opened);
         }
-        else if(strcmp(req,rquit)==0)
+        else if(strcmp(req,REQQUIT)==0)
+        {
+            break;
+        }
+
+        /* 기능 함수가 -1 을 돌려주면 통신에 실패한 것이므로 끝낸다 */
+        if(r==-1)
         {
             break;
         }
@@ -118,27 +136,27 @@ int main()
     signal(SIGCHLD,SIG_IGN);
 
     /*
-     * lockers.db 가 없으면 빈 사물함을 채워서 만든다. (common.c)
+     * lockers.db 가 없으면 빈 사물함을 LOCKERCOUNT 칸 채워서 만든다. (common.c)
      * 이미 있으면 그대로 둔다. 그래서 서버를 껐다 켜도 내용이 남는다.
      */
-    if(initdb()==-1)
+    if(initdb(DBFILE,LOCKERCOUNT)==-1)
     {
-        perror(db);
+        perror(DBFILE);
         exit(1);
     }
 
     /* 1. 소켓을 만든다. 같은 컴퓨터 안에서 통신하므로 유닉스 소켓(AF_UNIX) */
-    listenfd = socket(AF_UNIX,SOCK_STREAM,proto);
+    listenfd = socket(AF_UNIX,SOCK_STREAM,DEFAULT_PROTOCOL);
 
     /* 2. 소켓에 붙일 이름(주소)을 채운다. 유닉스 소켓은 파일 이름이 주소다 */
     serveraddr.sun_family = AF_UNIX;
-    strcpy(serveraddr.sun_path,sock);
+    strcpy(serveraddr.sun_path,SOCKETFILE);
 
     /*
      * 3. 전에 실행했을 때 남은 소켓 파일을 지운다.
      *    안 지우면 같은 이름이 이미 있어서 bind 가 실패한다.
      */
-    unlink(sock);
+    unlink(SOCKETFILE);
 
     /* 4. 소켓에 이름을 붙인다 */
     if(bind(listenfd,(struct sockaddr *)&serveraddr,sizeof(serveraddr))==-1)

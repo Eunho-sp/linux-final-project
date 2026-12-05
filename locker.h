@@ -25,7 +25,7 @@
  */
 struct locker {
     int  id;                          /* 사물함 번호, 1부터 시작 */
-    int  inUse;                      /* 0: 빈 칸, 1: 할당됨 */
+    int  inuse;                      /* 0: 빈 칸, 1: 할당됨 */
     char password[PASSWORDLEN + 1];  /* 비밀번호 문자열 (+1은 NULL 문자 자리) */
     char content[CONTENTLEN + 1];    /* 내용물 문자열 */
 };
@@ -52,6 +52,7 @@ struct locker {
 #define RESWRONGPASSWORD  "WRONGPASSWORD"  /* 열기: 비밀번호 틀림 */
 #define RESNOTOPEN        "NOTOPEN"        /* 저장/닫기: 열어 둔 사물함이 없음 */
 #define RESALREADYOPEN    "ALREADYOPEN"    /* 열기: 이미 다른 칸을 열어 둔 상태 (가이드 8절) */
+#define RESTOOLONG        "TOOLONG"        /* 할당: 비밀번호가 PASSWORDLEN보다 김 */
 
 /* 여러 줄 응답(조회)의 마지막에 보내는 끝 표시 */
 #define RESEND  "END"
@@ -59,25 +60,25 @@ struct locker {
 /* ---------- common.c: 공통 함수 (가이드 6절) ---------- */
 
 /* 메시지 송수신. 성공 0, 실패(상대가 끊김 등) -1 */
-int sendMessage(int sock, const char *message);
-int recvMessage(int sock, char *buffer, int size);
+int sendmessage(int sock, const char *message);
+int recvmessage(int sock, char *buffer, int size);
 
 /* 레코드 읽기/쓰기. id는 1부터. 성공 0, 실패 -1 */
-int readLocker(int fd, int id, struct locker *locker);
-int writeLocker(int fd, int id, const struct locker *locker);
+int readlocker(int fd, int id, struct locker *locker);
+int writelocker(int fd, int id, const struct locker *locker);
 
 /* 레코드 잠금. 성공 0, 이미 다른 프로세스가 잠갔으면 -1 */
-int lockLocker(int fd, int id);
-int unlockLocker(int fd, int id);
+int locklocker(int fd, int id);
+int unlocklocker(int fd, int id);
 
 /* lockers.db가 없으면 빈 레코드 count개로 만든다. 성공 0, 실패 -1 */
-int initDb(const char *path, int count);
+int initdb(const char *path, int count);
 
 /* 파일 크기를 레코드 크기로 나눠 사물함 수를 돌려준다. 실패 -1 */
-int lockerCount(int fd);
+int lockercount(int fd);
 
 /* 표준 입력에서 한 줄을 읽고 끝의 개행 문자를 지운다. 성공 0, EOF -1 (클라이언트 입력용) */
-int readLine(char *buffer, int size);
+int readline(char *buffer, int size);
 
 /* ---------- access.c: 열기 / 내용물 저장 / 닫기 (담당: B) ----------
  * opened: 현재 열어 둔 사물함 번호를 담는 변수의 주소. 0이면 열어 둔 칸이 없다.
@@ -86,18 +87,26 @@ int readLine(char *buffer, int size);
  */
 
 /* 서버 쪽 */
-int serverOpen(int sock, int fd, int *opened);
-int serverSave(int sock, int fd, int *opened);
-int serverClose(int sock, int fd, int *opened);
+int serveropen(int sock, int fd, int *opened);
+int serversave(int sock, int fd, int *opened);
+int serverclose(int sock, int fd, int *opened);
 
 /* 비밀번호 비교. 일치 1, 불일치 0 */
-int checkPassword(const struct locker *record, const char *password);
+int checkpassword(const struct locker *record, const char *password);
 
 /* 클라이언트 쪽 */
-int clientOpen(int sock, int *opened);
-int clientSave(int sock);
-int clientClose(int sock, int *opened);
+int clientopen(int sock, int *opened);
+int clientsave(int sock);
+int clientclose(int sock, int *opened);
 
 /* ---------- list.c, assign.c: A가 자기 함수 선언을 아래에 한 줄씩 추가 ---------- */
+
+/* 서버 쪽. 반환값은 access.c와 같다: 0 정상, -1 통신 실패 */
+int serverlist(int connfd, int dbfd, int *opened);
+int serverassign(int connfd, int dbfd, int *opened);
+
+/* 클라이언트 쪽 */
+int clientlist(int clientfd);
+int clientassign(int clientfd);
 
 #endif /* LOCKERH */

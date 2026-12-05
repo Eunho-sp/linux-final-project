@@ -13,9 +13,9 @@
  *           S -> C : RESOK | RESNOTOPEN
  *
  * 잠금 흐름 (8절)
- *   열기에서 lockLocker 성공 -> 닫기(또는 자식 프로세스 종료)까지 잠금 유지
+ *   열기에서 locklocker 성공 -> 닫기(또는 자식 프로세스 종료)까지 잠금 유지
  *   저장은 열기에서 건 잠금을 그대로 쓴다
- *   닫기에서 unlockLocker
+ *   닫기에서 unlocklocker
  *
  * 사용한 함수: common.c의 공통 함수, strcmp/strncpy (3장), printf/sprintf (7장)
  * 직접 부르는 시스템 호출은 없다. 파일 입출력과 잠금은 모두 common.c를 거친다.
@@ -32,7 +32,7 @@
  * 레코드에 저장된 비밀번호와 입력받은 비밀번호를 비교한다.
  * 일치 1, 불일치 0
  */
-int checkPassword(const struct locker *record, const char *password)
+int checkpassword(const struct locker *record, const char *password)
 {
     return strcmp(record->password, password) == 0;
 }
@@ -51,7 +51,7 @@ int checkPassword(const struct locker *record, const char *password)
  *   5. 레코드를 읽어 빈 칸 / 비밀번호 검사. 실패하면 잠금을 풀고 거절
  *   6. 성공: opened에 번호를 기억하고 RESOK와 내용물을 보낸다. 잠금은 유지
  */
-int serverOpen(int sock, int fd, int *opened)
+int serveropen(int sock, int fd, int *opened)
 {
     char          number[MSGLEN];   /* 번호는 문자열로 받아 atoi로 바꾼다 */
     char          password[MSGLEN];
@@ -59,43 +59,43 @@ int serverOpen(int sock, int fd, int *opened)
     struct locker record;             /* 파일에서 읽은 사물함 레코드 */
 
     /* 1. 번호, 비밀번호 받기 */
-    if (recvMessage(sock, number, sizeof(number)) == -1)
+    if (recvmessage(sock, number, sizeof(number)) == -1)
         return -1;
     id = atoi(number);
-    if (recvMessage(sock, password, sizeof(password)) == -1)
+    if (recvmessage(sock, password, sizeof(password)) == -1)
         return -1;
 
     /* 2. 이미 다른 칸을 열어 둔 상태 */
     if (*opened != 0)
-        return sendMessage(sock, RESALREADYOPEN);
+        return sendmessage(sock, RESALREADYOPEN);
 
     /* 3. 번호 범위 검사 */
-    if (id < 1 || id > lockerCount(fd))
-        return sendMessage(sock, RESBADID);
+    if (id < 1 || id > lockercount(fd))
+        return sendmessage(sock, RESBADID);
 
     /* 4. 잠금 시도: 다른 사용자가 열어 둔 칸이면 실패한다 */
-    if (lockLocker(fd, id) == -1)
-        return sendMessage(sock, RESBUSY);
+    if (locklocker(fd, id) == -1)
+        return sendmessage(sock, RESBUSY);
 
     /* 5. 레코드 읽기와 검사. 거절할 때는 반드시 잠금을 푼다 */
-    if (readLocker(fd, id, &record) == -1) {
-        unlockLocker(fd, id);
-        return sendMessage(sock, RESBADID);
+    if (readlocker(fd, id, &record) == -1) {
+        unlocklocker(fd, id);
+        return sendmessage(sock, RESBADID);
     }
-    if (record.inUse == 0) {
-        unlockLocker(fd, id);
-        return sendMessage(sock, RESEMPTY);
+    if (record.inuse == 0) {
+        unlocklocker(fd, id);
+        return sendmessage(sock, RESEMPTY);
     }
-    if (!checkPassword(&record, password)) {
-        unlockLocker(fd, id);
-        return sendMessage(sock, RESWRONGPASSWORD);
+    if (!checkpassword(&record, password)) {
+        unlocklocker(fd, id);
+        return sendmessage(sock, RESWRONGPASSWORD);
     }
 
     /* 6. 성공: 잠금을 유지한 채 번호를 기억하고 내용물을 보낸다 */
     *opened = id;
-    if (sendMessage(sock, RESOK) == -1)
+    if (sendmessage(sock, RESOK) == -1)
         return -1;
-    return sendMessage(sock, record.content);
+    return sendmessage(sock, record.content);
 }
 
 /*
@@ -103,44 +103,44 @@ int serverOpen(int sock, int fd, int *opened)
  * 열어 둔 사물함의 content 필드를 새 내용물로 덮어쓴다.
  * 열기에서 건 잠금을 그대로 쓰므로 여기서는 잠그지 않는다.
  */
-int serverSave(int sock, int fd, int *opened)
+int serversave(int sock, int fd, int *opened)
 {
     char          content[MSGLEN];   /* 클라이언트가 보낸 새 내용물 */
     struct locker record;             /* 파일에서 읽은 사물함 레코드 */
 
     /* 내용물 받기 (열린 칸이 없어도 메시지 순서를 맞추기 위해 먼저 받는다) */
-    if (recvMessage(sock, content, sizeof(content)) == -1)
+    if (recvmessage(sock, content, sizeof(content)) == -1)
         return -1;
 
     if (*opened == 0)
-        return sendMessage(sock, RESNOTOPEN);
+        return sendmessage(sock, RESNOTOPEN);
 
-    /* 레코드를 읽어 content만 바꿔 다시 쓴다 (id, inUse, password는 유지) */
-    if (readLocker(fd, *opened, &record) == -1)
-        return sendMessage(sock, RESNOTOPEN);
+    /* 레코드를 읽어 content만 바꿔 다시 쓴다 (id, inuse, password는 유지) */
+    if (readlocker(fd, *opened, &record) == -1)
+        return sendmessage(sock, RESNOTOPEN);
 
     strncpy(record.content, content, CONTENTLEN);
     record.content[CONTENTLEN] = '\0';   /* strncpy는 길이가 꽉 차면 NULL을 안 붙이므로 직접 붙인다 */
 
-    if (writeLocker(fd, *opened, &record) == -1)
-        return sendMessage(sock, RESNOTOPEN);
+    if (writelocker(fd, *opened, &record) == -1)
+        return sendmessage(sock, RESNOTOPEN);
 
-    return sendMessage(sock, RESOK);
+    return sendmessage(sock, RESOK);
 }
 
 /*
  * 닫기 (서버)
  * 열기에서 건 잠금을 풀고 opened를 0으로 되돌린다.
  */
-int serverClose(int sock, int fd, int *opened)
+int serverclose(int sock, int fd, int *opened)
 {
     if (*opened == 0)
-        return sendMessage(sock, RESNOTOPEN);
+        return sendmessage(sock, RESNOTOPEN);
 
-    unlockLocker(fd, *opened);
+    unlocklocker(fd, *opened);
     *opened = 0;
 
-    return sendMessage(sock, RESOK);
+    return sendmessage(sock, RESOK);
 }
 
 /* ===================== 클라이언트 쪽 ===================== */
@@ -151,7 +151,7 @@ int serverClose(int sock, int fd, int *opened)
  * 성공하면 opened에 번호를 기억한다. client.c는 이 값이 0이 아니면
  * 저장 / 닫기 / 종료 메뉴만 보여 준다 (8절).
  */
-int clientOpen(int sock, int *opened)
+int clientopen(int sock, int *opened)
 {
     char number[MSGLEN];    /* 입력받은 사물함 번호 (문자열 그대로 보낸다) */
     char password[MSGLEN];   /* 입력받은 비밀번호 */
@@ -160,24 +160,24 @@ int clientOpen(int sock, int *opened)
 
     /* 입력 받기 */
     printf("사물함 번호: ");
-    if (readLine(number, sizeof(number)) == -1)
+    if (readline(number, sizeof(number)) == -1)
         return -1;
     printf("비밀번호: ");
-    if (readLine(password, sizeof(password)) == -1)
+    if (readline(password, sizeof(password)) == -1)
         return -1;
 
     /* 요청 보내기: REQOPEN, 번호, 비밀번호 */
-    if (sendMessage(sock, REQOPEN) == -1)   return -1;
-    if (sendMessage(sock, number) == -1)    return -1;
-    if (sendMessage(sock, password) == -1)   return -1;
+    if (sendmessage(sock, REQOPEN) == -1)   return -1;
+    if (sendmessage(sock, number) == -1)    return -1;
+    if (sendmessage(sock, password) == -1)   return -1;
 
     /* 결과 받기 */
-    if (recvMessage(sock, result, sizeof(result)) == -1)
+    if (recvmessage(sock, result, sizeof(result)) == -1)
         return -1;
 
     if (strcmp(result, RESOK) == 0) {
         /* 성공이면 내용물이 한 줄 더 온다 */
-        if (recvMessage(sock, content, sizeof(content)) == -1)
+        if (recvmessage(sock, content, sizeof(content)) == -1)
             return -1;
         *opened = atoi(number);
         printf("%d번 사물함을 열었습니다.\n", *opened);
@@ -203,21 +203,21 @@ int clientOpen(int sock, int *opened)
  * 내용물 저장 (클라이언트)
  * 내용물을 입력받아 보낸다. 열어 둔 사물함에만 저장된다.
  */
-int clientSave(int sock)
+int clientsave(int sock)
 {
     char content[MSGLEN];
     char result[MSGLEN];
 
     printf("저장할 내용물 (최대 %d자): ", CONTENTLEN);
-    if (readLine(content, sizeof(content)) == -1)
+    if (readline(content, sizeof(content)) == -1)
         return -1;
 
     /* 요청 보내기: REQSAVE, 내용물 */
-    if (sendMessage(sock, REQSAVE) == -1)   return -1;
-    if (sendMessage(sock, content) == -1)    return -1;
+    if (sendmessage(sock, REQSAVE) == -1)   return -1;
+    if (sendmessage(sock, content) == -1)    return -1;
 
     /* 결과 받기 */
-    if (recvMessage(sock, result, sizeof(result)) == -1)
+    if (recvmessage(sock, result, sizeof(result)) == -1)
         return -1;
 
     if (strcmp(result, RESOK) == 0)
@@ -234,14 +234,14 @@ int clientSave(int sock)
  * 닫기 (클라이언트)
  * 닫기 요청을 보내고 성공하면 opened를 0으로 되돌린다.
  */
-int clientClose(int sock, int *opened)
+int clientclose(int sock, int *opened)
 {
     char result[MSGLEN];
 
-    if (sendMessage(sock, REQCLOSE) == -1)
+    if (sendmessage(sock, REQCLOSE) == -1)
         return -1;
 
-    if (recvMessage(sock, result, sizeof(result)) == -1)
+    if (recvmessage(sock, result, sizeof(result)) == -1)
         return -1;
 
     if (strcmp(result, RESOK) == 0) {

@@ -4,32 +4,35 @@
 #include "locker.h"
 
 /*
- * list.c : 사물함 정보 조회
+ * list.c : 사물함 정보 조회 (담당: A)
  *
- * 서버 쪽 함수(listserver)와 클라이언트 쪽 함수(listclient)가 같이 있다.
+ * 서버 쪽 함수(serverlist)와 클라이언트 쪽 함수(clientlist)가 같이 있다.
  *
  * 주고받는 순서
- *   클라이언트 -> 서버 : rlist
- *   서버 -> 클라이언트 : ok
+ *   클라이언트 -> 서버 : REQLIST
+ *   서버 -> 클라이언트 : RESOK
  *                        "1번 사물함 : 빈 칸"
  *                        "2번 사물함 : 할당됨"
  *                        ...                    (사물함마다 한 줄)
- *                        end                    (끝 표시)
+ *                        RESEND                 (끝 표시)
  *
  * 연결을 끊지 않고 계속 쓰기 때문에, 클라이언트는 어디까지가
  * 조회 결과인지 알 수 없다. 그래서 마지막에 끝 표시를 보낸다.
+ *
+ * 반환값은 두 함수 모두 0 정상, -1 통신 실패(상대가 끊김)다.
  */
 
 /*
- * listserver : 서버 쪽. 모든 사물함의 상태를 한 줄씩 보낸다.
+ * serverlist : 서버 쪽. 모든 사물함의 상태를 한 줄씩 보낸다.
  *
  * connfd : 클라이언트와 연결된 소켓
  * dbfd   : lockers.db 를 open 한 fd
+ * opened : 이 클라이언트가 열어 둔 사물함 번호가 들어 있는 변수의 주소
  */
-void listserver(int connfd,int dbfd)
+int serverlist(int connfd,int dbfd,int *opened)
 {
     int cnt;
-    char msg[maxl];
+    char msg[MSGLEN];
     struct locker rec;
 
     /*
@@ -37,15 +40,16 @@ void listserver(int connfd,int dbfd)
      * 조회는 칸마다 잠금을 걸었다가 푸는데, 내가 열어 둔 칸에
      * 그렇게 하면 열어 둔 잠금까지 같이 풀려 버리기 때문이다.
      */
-    if(open_id!=0)
+    if(*opened!=0)
     {
-        sendm(connfd,deny);
-
-        return;
+        return sendmessage(connfd,RESALREADYOPEN);
     }
 
     /* 결과 코드를 먼저 보낸다 */
-    sendm(connfd,ok);
+    if(sendmessage(connfd,RESOK)==-1)
+    {
+        return -1;
+    }
 
     /* 사물함이 몇 칸인지 구한다. (파일 크기 / 레코드 크기) */
     cnt = lockercount(dbfd);
@@ -54,10 +58,10 @@ void listserver(int connfd,int dbfd)
     {
         /*
          * i번 칸에 쓰기 잠금을 시도한다.
-         * 실패(0)했다는 건 다른 사용자가 그 칸을 열어 두고 있다는 뜻이다.
+         * 실패(-1)했다는 건 다른 사용자가 그 칸을 열어 두고 있다는 뜻이다.
          * 기다리지 않고 바로 "사용 중" 이라고 표시한다.
          */
-        if(lockrec(dbfd,i)==0)
+        if(locklocker(dbfd,i)==-1)
         {
             sprintf(msg,"%d번 사물함 : 사용 중 (다른 사용자가 열어 둠)",i);
         }
@@ -68,10 +72,10 @@ void listserver(int connfd,int dbfd)
              * 조회할 때마다 파일에서 새로 읽기 때문에
              * 다른 사용자가 방금 바꾼 내용도 바로 보인다.
              */
-            readrec(dbfd,i,&rec);
-            unlockrec(dbfd,i);
+            readlocker(dbfd,i,&rec);
+            unlocklocker(dbfd,i);
 
-            if(rec.in_use==1)
+            if(rec.inuse==1)
             {
                 sprintf(msg,"%d번 사물함 : 할당됨",i);
             }
@@ -81,37 +85,42 @@ void listserver(int connfd,int dbfd)
             }
         }
 
-        sendm(connfd,msg);
+        if(sendmessage(connfd,msg)==-1)
+        {
+            return -1;
+        }
     }
 
     /* 여기까지가 조회 결과라고 알려 주는 끝 표시 */
-    sendm(connfd,end);
+    return sendmessage(connfd,RESEND);
 }
 
 /*
- * listclient : 클라이언트 쪽. 조회를 요청하고 받은 줄을 출력한다.
+ * clientlist : 클라이언트 쪽. 조회를 요청하고 받은 줄을 출력한다.
  *
  * clientfd : 서버와 연결된 소켓
  */
-void listclient(int clientfd)
+int clientlist(int clientfd)
 {
-    char msg[maxl];
+    char msg[MSGLEN];
 
     /* 요청 종류를 보낸다. 조회는 같이 보낼 값이 없다 */
-    sendm(clientfd,rlist);
-
-    /* 결과 코드를 먼저 받는다. 못 받으면 서버가 꺼진 것이다 */
-    if(recvm(clientfd,msg)==0)
+    if(sendmessage(clientfd,REQLIST)==-1)
     {
-        printf("서버와 연결이 끊겼습니다.\n");
-        exit(1);
+        return -1;
     }
 
-    if(strcmp(msg,ok)!=0)
+    /* 결과 코드를 먼저 받는다. 못 받으면 서버가 꺼진 것이다 */
+    if(recvmessage(clientfd,msg,sizeof(msg))==-1)
+    {
+        return -1;
+    }
+
+    if(strcmp(msg,RESOK)!=0)
     {
         printf("사물함을 열어 둔 동안에는 조회할 수 없습니다.\n");
 
-        return;
+        return 0;
     }
 
     printf("\n----- 사물함 목록 -----\n");
@@ -119,17 +128,18 @@ void listclient(int clientfd)
     /* 끝 표시가 나올 때까지 한 줄씩 받아서 출력한다 */
     while(1)
     {
-        if(recvm(clientfd,msg)==0)
+        if(recvmessage(clientfd,msg,sizeof(msg))==-1)
         {
-            printf("서버와 연결이 끊겼습니다.\n");
-            exit(1);
+            return -1;
         }
 
-        if(strcmp(msg,end)==0)
+        if(strcmp(msg,RESEND)==0)
         {
             break;
         }
 
         printf("%s\n",msg);
     }
+
+    return 0;
 }

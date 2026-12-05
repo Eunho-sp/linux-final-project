@@ -26,7 +26,7 @@
  * 문자열을 NULL 문자까지 포함해서 소켓에 쓴다.
  * 받는 쪽은 NULL 문자가 나올 때까지 읽으므로, NULL 문자가 메시지의 경계가 된다.
  */
-int sendMessage(int sock, const char *message)
+int sendmessage(int sock, const char *message)
 {
     int length = strlen(message) + 1;   /* +1: NULL 문자까지 보낸다 */
 
@@ -36,12 +36,12 @@ int sendMessage(int sock, const char *message)
 }
 
 /*
- * 메시지 받기 (13장 readLine 방식)
+ * 메시지 받기 (13장 readline 방식)
  * NULL 문자가 나올 때까지 한 글자씩 읽어 buffer에 넣는다.
  * read가 0을 돌려주면 상대가 연결을 끊은 것이므로 -1을 돌려준다.
  * size-1 글자까지만 담고, 넘치는 글자는 버린다.
  */
-int recvMessage(int sock, char *buffer, int size)
+int recvmessage(int sock, char *buffer, int size)
 {
     char ch;
     int  count = 0;
@@ -64,7 +64,7 @@ int recvMessage(int sock, char *buffer, int size)
  * 레코드 읽기
  * id번 사물함의 위치 (id-1) * sizeof(struct locker) 로 lseek 한 뒤 레코드 하나를 읽는다.
  */
-int readLocker(int fd, int id, struct locker *locker)
+int readlocker(int fd, int id, struct locker *locker)
 {
     off_t offset = (off_t)(id - 1) * sizeof(struct locker);
 
@@ -79,7 +79,7 @@ int readLocker(int fd, int id, struct locker *locker)
  * 레코드 쓰기
  * readLocker와 같은 위치로 lseek 한 뒤 레코드 하나를 덮어쓴다.
  */
-int writeLocker(int fd, int id, const struct locker *locker)
+int writelocker(int fd, int id, const struct locker *locker)
 {
     off_t offset = (off_t)(id - 1) * sizeof(struct locker);
 
@@ -96,7 +96,7 @@ int writeLocker(int fd, int id, const struct locker *locker)
  * id번 레코드 범위에 맞는 struct flock을 채운다.
  * l_type만 호출한 쪽에서 F_WRLCK / F_UNLCK으로 바꿔 쓴다.
  */
-static void setLockRange(struct flock *lock, int id)
+static void setlockrange(struct flock *lock, int id)
 {
     lock->l_whence = SEEK_SET;                            /* l_start의 기준: 파일 처음 */
     lock->l_start  = (off_t)(id - 1) * sizeof(struct locker); /* 레코드 시작 위치 */
@@ -111,11 +111,11 @@ static void setLockRange(struct flock *lock, int id)
  * 쓰기 잠금(F_WRLCK)이므로 한 번에 한 프로세스만 가질 수 있다.
  * 주의: 자기가 이미 잠근 레코드에 다시 걸면 성공한다. 이중 열기는 access.c에서 막는다.
  */
-int lockLocker(int fd, int id)
+int locklocker(int fd, int id)
 {
     struct flock lock;
 
-    setLockRange(&lock, id);
+    setlockrange(&lock, id);
     lock.l_type = F_WRLCK;
 
     if (fcntl(fd, F_SETLK, &lock) == -1)
@@ -127,11 +127,11 @@ int lockLocker(int fd, int id)
  * 잠금 해제
  * 같은 범위를 F_UNLCK으로 설정한다.
  */
-int unlockLocker(int fd, int id)
+int unlocklocker(int fd, int id)
 {
     struct flock lock;
 
-    setLockRange(&lock, id);
+    setlockrange(&lock, id);
     lock.l_type = F_UNLCK;
 
     if (fcntl(fd, F_SETLK, &lock) == -1)
@@ -147,7 +147,7 @@ int unlockLocker(int fd, int id)
  * O_EXCL: 파일이 이미 있으면 open이 실패한다 -> 기존 내용을 그대로 두고 0을 돌려준다.
  * server.c가 시작할 때 한 번 부른다.
  */
-int initDb(const char *path, int count)
+int initdb(const char *path, int count)
 {
     int           fd;
     int           id;
@@ -158,7 +158,7 @@ int initDb(const char *path, int count)
         return 0;   /* 이미 있는 파일: 그대로 사용한다 */
 
     for (id = 1; id <= count; id++) {
-        memset(&locker, 0, sizeof(locker));   /* inUse=0, 문자열은 모두 빈 문자열 */
+        memset(&locker, 0, sizeof(locker));   /* inuse=0, 문자열은 모두 빈 문자열 */
         locker.id = id;
         if (write(fd, &locker, sizeof(locker)) != sizeof(locker)) {
             close(fd);
@@ -173,9 +173,9 @@ int initDb(const char *path, int count)
 /*
  * 사물함 수 (4장 fsize.c)
  * fstat으로 파일 크기를 구해 레코드 크기로 나눈다.
- * 번호가 범위 안인지 검사할 때 쓴다: 1 <= id <= lockerCount(fd)
+ * 번호가 범위 안인지 검사할 때 쓴다: 1 <= id <= lockercount(fd)
  */
-int lockerCount(int fd)
+int lockercount(int fd)
 {
     struct stat info;
 
@@ -193,7 +193,7 @@ int lockerCount(int fd)
  * 입력이 size-1 글자보다 길면 나머지는 다음 fgets에 남으므로 버린다.
  * EOF(Ctrl-D)를 만나면 -1을 돌려준다.
  */
-int readLine(char *buffer, int size)
+int readline(char *buffer, int size)
 {
     int i;
 
