@@ -14,7 +14,7 @@
  *       RESOK           성공
  *       RESASSIGNED     이미 할당된 칸
  *       RESBADID        없는 번호
- *       RESTOOLONG      비밀번호가 너무 김
+ *       RESBADLENGTH    비밀번호 자릿수가 서버 설정과 다름 (뒤에 맞는 자릿수가 하나 더 온다)
  *       RESALREADYOPEN  사물함을 열어 둔 상태라 거절
  *
  * 반환값은 두 함수 모두 0 정상, -1 통신 실패(상대가 끊김)다.
@@ -67,13 +67,23 @@ int serverassign(int connfd,int dbfd,int *opened)
     }
 
     /*
-     * 비밀번호 길이 검사. 클라이언트도 검사하지만 서버도 한 번 더 한다.
-     * 레코드의 password 칸은 PASSWORDLEN 글자 + NULL 문자 크기라서
-     * 그보다 길면 strcpy 할 때 옆 칸(content)을 덮어쓴다.
+     * 비밀번호 자릿수 검사. (pwlength.c)
+     * 서버를 열 때 정한 자릿수와 다르면 거절하고, 몇 자리여야 하는지 이어서 보낸다.
+     * 클라이언트는 자릿수를 모르기 때문에 서버가 알려 줘야 한다.
+     *
+     * 자릿수는 PASSWORDLEN 이하로만 정할 수 있으므로, 이 검사를 통과한 비밀번호는
+     * 레코드의 password 칸(PASSWORDLEN 글자 + NULL 문자)에 반드시 들어간다.
+     * 검사 없이 긴 비밀번호를 strcpy 하면 옆 칸(content)을 덮어쓴다.
      */
-    if(strlen(pw)>PASSWORDLEN)
+    if(checkpwlength(pw)==-1)
     {
-        return sendmessage(connfd,RESTOOLONG);
+        if(sendmessage(connfd,RESBADLENGTH)==-1)
+        {
+            return -1;
+        }
+        sprintf(num,"%d",getpwlength());
+
+        return sendmessage(connfd,num);
     }
 
     /*
@@ -136,8 +146,11 @@ int clientassign(int clientfd)
         return -1;
     }
 
-    printf("사용할 비밀번호 (%d자 이하) : ",PASSWORDLEN);
-    if(readline(pw,sizeof(pw))==-1)
+    /*
+     * 비밀번호는 두 번 입력받아 둘이 같을 때만 넘어간다. (pwconfirm.c)
+     * 오타가 난 비밀번호로 할당되는 것을 막기 위해서다.
+     */
+    if(confirmpassword(pw,sizeof(pw))==-1)
     {
         return -1;
     }
@@ -189,9 +202,14 @@ int clientassign(int clientfd)
     {
         printf("없는 사물함 번호입니다.\n");
     }
-    else if(strcmp(res,RESTOOLONG)==0)
+    else if(strcmp(res,RESBADLENGTH)==0)
     {
-        printf("비밀번호가 너무 깁니다.\n");
+        /* 자릿수가 틀리면 서버가 맞는 자릿수를 한 번 더 보낸다. 그걸 받아서 알려 준다 */
+        if(recvmessage(clientfd,res,sizeof(res))==-1)
+        {
+            return -1;
+        }
+        printf("비밀번호는 %s자리여야 합니다.\n",res);
     }
     else
     {

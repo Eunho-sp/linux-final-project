@@ -60,6 +60,7 @@ int serverlist(int connfd,int dbfd,int *opened)
          * i번 칸에 쓰기 잠금을 시도한다.
          * 실패(-1)했다는 건 다른 사용자가 그 칸을 열어 두고 있다는 뜻이다.
          * 기다리지 않고 바로 "사용 중" 이라고 표시한다.
+         * 잠금을 못 얻은 칸은 레코드를 읽지 않으므로 충전 종류는 표시하지 않는다.
          */
         if(locklocker(dbfd,i)==-1)
         {
@@ -75,13 +76,18 @@ int serverlist(int connfd,int dbfd,int *opened)
             readlocker(dbfd,i,&rec);
             unlocklocker(dbfd,i);
 
+            /*
+             * 충전 종류(일반충전/급속충전)도 같이 보여 준다.
+             * lockertypename 은 레코드의 type 값을 이름 문자열로 바꿔 준다. (common.c)
+             * 할당받기 전에 어느 칸이 급속충전인지 알 수 있게 하기 위해서다.
+             */
             if(rec.inuse==1)
             {
-                sprintf(msg,"%d번 사물함 : 할당됨",i);
+                sprintf(msg,"%d번 사물함 (%s) : 할당됨",i,lockertypename(rec.type));
             }
             else
             {
-                sprintf(msg,"%d번 사물함 : 빈 칸",i);
+                sprintf(msg,"%d번 사물함 (%s) : 빈 칸",i,lockertypename(rec.type));
             }
         }
 

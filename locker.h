@@ -64,6 +64,7 @@ struct locker {
 #define RESALREADYOPEN    "ALREADYOPEN"    /* 열기: 이미 다른 칸을 열어 둔 상태 (가이드 8절) */
 #define RESTOOLONG        "TOOLONG"        /* 할당/변경: 비밀번호가 PASSWORDLEN보다 김 */
 #define RESLOCKED         "LOCKED"         /* 열기: 비밀번호 오류로 잠긴 칸. 이어서 남은 초가 문자열로 온다 */
+#define RESBADLENGTH      "BADLENGTH"      /* 할당: 비밀번호 자릿수가 서버 설정과 다름. 뒤에 자릿수를 이어서 보낸다 (A 추가) */
 
 /* 여러 줄 응답(조회)의 마지막에 보내는 끝 표시 */
 #define RESEND  "END"
@@ -139,5 +140,18 @@ int serverassign(int connfd, int dbfd, int *opened);
 /* 클라이언트 쪽 */
 int clientlist(int clientfd);
 int clientassign(int clientfd);
+
+/* ---------- 추가 기능 (담당: A) ---------- */
+
+/* pwconfirm.c: 비밀번호를 두 번 입력받아 같으면 pw에 담는다. 성공 0, EOF -1 (클라이언트) */
+int confirmpassword(char *pw, int size);
+
+/* pwlength.c: 서버를 열 때 비밀번호 자릿수를 입력받는다 / 돌려준다 / 검사한다(맞으면 0, 다르면 -1) */
+int setpwlength();
+int getpwlength();
+int checkpwlength(const char *pw);
+
+/* lockernum.c: 서버를 열 때 사물함 수를 입력받아 malloc으로 만들고 path 파일에 쓴다. 성공 0, 실패 -1 */
+int setlockernum(const char *path);
 
 #endif /* LOCKERH */

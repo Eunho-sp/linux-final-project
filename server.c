@@ -137,14 +137,32 @@ int main()
     signal(SIGCHLD,SIG_IGN);
 
     /*
-     * lockers.db 가 없으면 빈 사물함을 LOCKERCOUNT 칸 채워서 만든다. (common.c)
-     * 이미 있으면 그대로 둔다. 그래서 서버를 껐다 켜도 내용이 남는다.
+     * 사물함 수를 입력받아 lockers.db 를 준비한다. (lockernum.c)
+     * 숫자를 입력하면 그 수만큼 malloc 으로 만들어 파일에 새로 쓴다.
+     * 그냥 엔터를 치면 전에 쓰던 파일을 그대로 둔다. 그래서 서버를 껐다 켜도 내용이 남는다.
+     */
+    if(setlockernum(DBFILE)==-1)
+    {
+        perror(DBFILE);
+        exit(1);
+    }
+
+    /*
+     * 위에서 파일이 반드시 만들어졌으므로 initdb 는 파일을 새로 만들지 않는다. (common.c)
+     * 대신 지난 실행에서 남은 "비밀번호 오류 잠금" 상태를 0 으로 되돌린다.
+     * 서버가 30초 잠금 도중에 꺼졌으면 그 칸이 계속 잠긴 채로 남기 때문이다.
      */
     if(initdb(DBFILE,LOCKERCOUNT)==-1)
     {
         perror(DBFILE);
         exit(1);
     }
+
+    /*
+     * 비밀번호 자릿수를 입력받는다. (pwlength.c)
+     * fork() 하기 전에 정해 두어야 자식 프로세스들이 같은 값을 물려받는다.
+     */
+    setpwlength();
 
     /* 1. 소켓을 만든다. 같은 컴퓨터 안에서 통신하므로 유닉스 소켓(AF_UNIX) */
     listenfd = socket(AF_UNIX,SOCK_STREAM,DEFAULT_PROTOCOL);
@@ -169,7 +187,7 @@ int main()
     /* 5. 연결 요청을 쌓아 둘 대기 큐를 만든다. 길이는 강의자료와 같이 5 */
     listen(listenfd,5);
 
-    printf("[서버] 사물함 서버 시작\n");
+    printf("[서버] 사물함 서버 시작 (비밀번호 %d자리)\n",getpwlength());
 
     while(1)
     {
