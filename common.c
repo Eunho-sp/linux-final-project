@@ -6,7 +6,7 @@
  *
  * 사용한 시스템 호출
  *   - write, read, lseek, open, close : 4장 (레코드 단위 입출력)
- *   - fcntl (F_SETLK, struct flock)   : 6장 (레코드 잠금)
+ *   - fcntl (F_SETLK, F_SETLKW, struct flock) : 6장 (레코드 잠금)
  *   - fstat                            : 5장 (파일 크기)
  *   - fgets                            : 7장 (표준 입력)
  */
@@ -139,13 +139,74 @@ int unlocklocker(int fd, int id)
     return 0;
 }
 
+/*
+ * 잠금 시도(기다림)
+ * F_SETLKW는 다른 프로세스가 잠금을 풀 때까지 기다렸다가 잠근다 (6장 F_SETLKW).
+ * lockout.c의 타이머 프로세스가 쓴다. 조회(list.c)가 순간적으로 잠근 칸과 겹쳐도
+ * 건너뛰지 않고 기다렸다가 남은 초를 써야 하기 때문이다.
+ * 열기처럼 "사용 중"으로 바로 답해야 하는 곳에서는 쓰지 않는다.
+ */
+int locklockerwait(int fd, int id)
+{
+    struct flock lock;
+
+    setlockrange(&lock, id);
+    lock.l_type = F_WRLCK;
+
+    if (fcntl(fd, F_SETLKW, &lock) == -1)
+        return -1;
+    return 0;
+}
+
 /* ===================== 파일 초기화 / 사물함 수 ===================== */
+
+/*
+ * 이미 있는 lockers.db의 잠금 상태 정리
+ * 서버가 30초 잠금 도중에 꺼지면 타이머 프로세스도 같이 죽어서 locksec이 0보다 큰 채로 남는다.
+ * 그대로 두면 그 칸은 영원히 "잠김"이므로, 서버가 시작할 때 failcount와 locksec을 모두 0으로 되돌린다.
+ * 서버 시작 시점에는 자식 프로세스가 없어 파일을 쓰는 다른 프로세스가 없으므로 잠금 없이 쓴다.
+ * 레코드 크기가 다른 옛 파일이면(사물함 구조체가 바뀐 뒤 지우지 않은 경우) 읽기가 어긋나므로 -1을 돌려준다.
+ */
+static int resetlockouts(const char *path)
+{
+    int           fd;
+    int           id;
+    int           count;
+    struct locker locker;
+
+    fd = open(path, O_RDWR);
+    if (fd == -1)
+        return -1;
+
+    count = lockercount(fd);
+    for (id = 1; id <= count; id++) {
+        if (readlocker(fd, id, &locker) == -1) {
+            close(fd);
+            return -1;
+        }
+        if (locker.failcount == 0 && locker.locksec == 0)
+            continue;                       /* 고칠 것이 없으면 쓰지 않는다 */
+        locker.failcount = 0;
+        locker.locksec   = 0;
+        if (writelocker(fd, id, &locker) == -1) {
+            close(fd);
+            return -1;
+        }
+    }
+
+    close(fd);
+    return 0;
+}
 
 /*
  * 파일 초기화 (4장 dbcreate.c)
  * lockers.db가 없을 때만 빈 레코드를 count개 써서 만든다.
- * O_EXCL: 파일이 이미 있으면 open이 실패한다 -> 기존 내용을 그대로 두고 0을 돌려준다.
+ * O_EXCL: 파일이 이미 있으면 open이 실패한다 -> 기존 내용은 두고 잠금 상태만 정리한다(resetlockouts).
  * server.c가 시작할 때 한 번 부른다.
+ *
+ * 충전 종류: 앞 절반은 일반 충전, 뒤 절반은 급속 충전.
+ *   count/2 는 정수 나눗셈이라 홀수면 앞 절반이 하나 적다 -> 급속 충전이 하나 많다.
+ *   예) 10칸: 1~5 일반, 6~10 급속 / 7칸: 1~3 일반, 4~7 급속
  */
 int initdb(const char *path, int count)
 {
@@ -155,11 +216,12 @@ int initdb(const char *path, int count)
 
     fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
     if (fd == -1)
-        return 0;   /* 이미 있는 파일: 그대로 사용한다 */
+        return resetlockouts(path);   /* 이미 있는 파일: 내용은 그대로, 잠금 상태만 되돌린다 */
 
     for (id = 1; id <= count; id++) {
-        memset(&locker, 0, sizeof(locker));   /* inuse=0, 문자열은 모두 빈 문자열 */
-        locker.id = id;
+        memset(&locker, 0, sizeof(locker));   /* inuse=0, failcount=0, locksec=0, 문자열은 모두 빈 문자열 */
+        locker.id   = id;
+        locker.type = (id <= count / 2) ? TYPENORMAL : TYPEFAST;
         if (write(fd, &locker, sizeof(locker)) != sizeof(locker)) {
             close(fd);
             return -1;
@@ -182,6 +244,18 @@ int lockercount(int fd)
     if (fstat(fd, &info) == -1)
         return -1;
     return info.st_size / sizeof(struct locker);
+}
+
+/*
+ * 충전 종류 이름
+ * 레코드의 type 값을 화면에 보여 줄 문자열로 바꾼다. 조회(list.c)와 열기(access.c)에서 쓴다.
+ * 문자열 상수를 돌려주므로 호출한 쪽이 free하거나 고치면 안 된다.
+ */
+const char *lockertypename(int type)
+{
+    if (type == TYPEFAST)
+        return "급속충전";
+    return "일반충전";
 }
 
 /* ===================== 클라이언트 입력 보조 (7장 fgets) ===================== */

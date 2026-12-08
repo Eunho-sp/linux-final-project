@@ -18,6 +18,12 @@
 #define CONTENTLEN   64   /* 내용물 최대 글자 수 (NULL 문자 제외) */
 #define MSGLEN      256   /* 소켓으로 주고받는 메시지 한 개의 최대 길이 */
 
+/* ---------- 추가 기능 상수 ---------- */
+#define MAXFAIL      3    /* 비밀번호 연속 실패 허용 횟수. 이만큼 틀리면 사물함이 잠긴다 (lockout.c) */
+#define LOCKOUTSEC  30    /* 비밀번호 오류로 잠기는 시간(초) */
+#define TYPENORMAL   0    /* 충전 종류: 일반 충전 */
+#define TYPEFAST     1    /* 충전 종류: 급속 충전 */
+
 /* ---------- 레코드 구조체 (가이드 5절) ----------
  * lockers.db 안에 이 구조체가 사물함 수만큼 연속으로 저장된다.
  * n번 사물함은 파일의 (n-1) * sizeof(struct locker) 위치에 있다.
@@ -26,6 +32,9 @@
 struct locker {
     int  id;                          /* 사물함 번호, 1부터 시작 */
     int  inuse;                      /* 0: 빈 칸, 1: 할당됨 */
+    int  type;                       /* TYPENORMAL / TYPEFAST. initdb가 앞 절반을 일반, 뒤 절반을 급속으로 정한다 */
+    int  failcount;                  /* 비밀번호 연속 실패 횟수. 열기에 성공하면 0으로 돌아간다 */
+    int  locksec;                    /* 남은 잠금 초. 0이면 잠기지 않음. lockout.c의 타이머 프로세스가 1초마다 줄인다 */
     char password[PASSWORDLEN + 1];  /* 비밀번호 문자열 (+1은 NULL 문자 자리) */
     char content[CONTENTLEN + 1];    /* 내용물 문자열 */
 };
@@ -39,6 +48,7 @@ struct locker {
 #define REQOPEN    "OPEN"    /* 열기        (access.c) */
 #define REQSAVE    "SAVE"    /* 내용물 저장 (access.c) */
 #define REQCLOSE   "CLOSE"   /* 닫기        (access.c) */
+#define REQCHANGEPW "CHANGEPW" /* 비밀번호 변경 (password.c). 연 상태에서만 */
 #define REQQUIT    "QUIT"    /* 종료        (server.c) */
 
 /* ---------- 결과 코드 (가이드 7절) ----------
@@ -52,7 +62,8 @@ struct locker {
 #define RESWRONGPASSWORD  "WRONGPASSWORD"  /* 열기: 비밀번호 틀림 */
 #define RESNOTOPEN        "NOTOPEN"        /* 저장/닫기: 열어 둔 사물함이 없음 */
 #define RESALREADYOPEN    "ALREADYOPEN"    /* 열기: 이미 다른 칸을 열어 둔 상태 (가이드 8절) */
-#define RESTOOLONG        "TOOLONG"        /* 할당: 비밀번호가 PASSWORDLEN보다 김 */
+#define RESTOOLONG        "TOOLONG"        /* 할당/변경: 비밀번호가 PASSWORDLEN보다 김 */
+#define RESLOCKED         "LOCKED"         /* 열기: 비밀번호 오류로 잠긴 칸. 이어서 남은 초가 문자열로 온다 */
 
 /* 여러 줄 응답(조회)의 마지막에 보내는 끝 표시 */
 #define RESEND  "END"
@@ -71,11 +82,18 @@ int writelocker(int fd, int id, const struct locker *locker);
 int locklocker(int fd, int id);
 int unlocklocker(int fd, int id);
 
-/* lockers.db가 없으면 빈 레코드 count개로 만든다. 성공 0, 실패 -1 */
+/* 레코드 잠금(기다림). 다른 프로세스가 풀 때까지 기다렸다가 잠근다 (F_SETLKW). 성공 0, 실패 -1 */
+int locklockerwait(int fd, int id);
+
+/* lockers.db가 없으면 빈 레코드 count개로 만든다.
+ * 이미 있으면 모든 레코드의 failcount, locksec만 0으로 되돌린다 (지난 실행의 잠금 상태 정리). 성공 0, 실패 -1 */
 int initdb(const char *path, int count);
 
 /* 파일 크기를 레코드 크기로 나눠 사물함 수를 돌려준다. 실패 -1 */
 int lockercount(int fd);
+
+/* 충전 종류 이름. TYPEFAST면 "급속충전", 아니면 "일반충전" (조회·열기 출력용) */
+const char *lockertypename(int type);
 
 /* 표준 입력에서 한 줄을 읽고 끝의 개행 문자를 지운다. 성공 0, EOF -1 (클라이언트 입력용) */
 int readline(char *buffer, int size);
@@ -98,6 +116,19 @@ int checkpassword(const struct locker *record, const char *password);
 int clientopen(int sock, int *opened);
 int clientsave(int sock);
 int clientclose(int sock, int *opened);
+
+/* ---------- password.c: 비밀번호 변경 (담당: B) ----------
+ * 사물함을 연 상태에서만 허용한다. 열기에서 건 잠금을 그대로 쓴다.
+ */
+int serverchangepassword(int sock, int fd, int *opened);
+int clientchangepassword(int sock);
+
+/* ---------- lockout.c: 비밀번호 오류 잠금 타이머 (담당: B) ----------
+ * fork로 타이머 프로세스를 만든다. 타이머는 1초마다 id번 레코드의 locksec을 1씩 줄이고
+ * 0이 되면 끝난다. 부모(서버 자식 프로세스)에서 0, fork 실패 -1.
+ * sock, fd는 타이머 프로세스가 닫기 위해 받는다. 잠금을 푼 뒤에 불러야 한다.
+ */
+int startlockout(int sock, int fd, int id);
 
 /* ---------- list.c, assign.c: A가 자기 함수 선언을 아래에 한 줄씩 추가 ---------- */
 

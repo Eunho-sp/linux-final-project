@@ -6,7 +6,10 @@
  *
  * 메시지 순서
  *   열기  : C -> S : REQOPEN, 번호, 비밀번호
- *           S -> C : RESOK + 내용물  |  RESBADID | RESEMPTY | RESBUSY | RESWRONGPASSWORD | RESALREADYOPEN
+ *           S -> C : RESOK + 충전 종류 + 내용물
+ *                  | RESWRONGPASSWORD + 남은 시도 횟수
+ *                  | RESLOCKED + 남은 잠금 초
+ *                  | RESBADID | RESEMPTY | RESBUSY | RESALREADYOPEN
  *   저장  : C -> S : REQSAVE, 내용물
  *           S -> C : RESOK | RESNOTOPEN
  *   닫기  : C -> S : REQCLOSE
@@ -17,7 +20,11 @@
  *   저장은 열기에서 건 잠금을 그대로 쓴다
  *   닫기에서 unlocklocker
  *
- * 사용한 함수: common.c의 공통 함수, strcmp/strncpy (3장), printf/sprintf (7장)
+ * 비밀번호 오류 잠금 (추가 기능)
+ *   틀릴 때마다 레코드의 failcount를 1 올려 저장한다. MAXFAIL에 닿으면 locksec을 LOCKOUTSEC으로
+ *   놓고 lockout.c의 타이머 프로세스를 띄운다. locksec이 0보다 큰 칸은 비밀번호가 맞아도 거절한다.
+ *
+ * 사용한 함수: common.c의 공통 함수, lockout.c의 startlockout, strcmp/strncpy (3장), printf/sprintf (7장)
  * 직접 부르는 시스템 호출은 없다. 파일 입출력과 잠금은 모두 common.c를 거친다.
  */
 
@@ -48,13 +55,16 @@ int checkpassword(const struct locker *record, const char *password)
  *   2. 이미 열어 둔 칸이 있으면 거절 (같은 프로세스는 자기 잠금을 다시 걸 수 있어 막아야 한다: 8절)
  *   3. 번호 범위 검사
  *   4. 잠금 시도. 실패하면 "사용 중"
- *   5. 레코드를 읽어 빈 칸 / 비밀번호 검사. 실패하면 잠금을 풀고 거절
- *   6. 성공: opened에 번호를 기억하고 RESOK와 내용물을 보낸다. 잠금은 유지
+ *   5. 레코드를 읽어 빈 칸 / 잠김 / 비밀번호 검사. 실패하면 잠금을 풀고 거절
+ *      - 잠긴 칸(locksec > 0)은 남은 초를 함께 보낸다
+ *      - 비밀번호가 틀리면 failcount를 올려 저장하고, MAXFAIL이면 잠그고 타이머를 띄운다
+ *   6. 성공: failcount를 0으로 되돌리고, opened에 번호를 기억하고 RESOK, 충전 종류, 내용물을 보낸다. 잠금은 유지
  */
 int serveropen(int sock, int fd, int *opened)
 {
     char          number[MSGLEN];   /* 번호는 문자열로 받아 atoi로 바꾼다 */
     char          password[MSGLEN];
+    char          seconds[MSGLEN];  /* 남은 초 / 남은 시도 횟수를 문자열로 보낼 때 쓴다 */
     int           id;
     struct locker record;             /* 파일에서 읽은 사물함 레코드 */
 
@@ -86,14 +96,51 @@ int serveropen(int sock, int fd, int *opened)
         unlocklocker(fd, id);
         return sendmessage(sock, RESEMPTY);
     }
-    if (!checkpassword(&record, password)) {
+
+    /* 잠긴 칸: 비밀번호를 보지 않고 거절한다. 남은 초는 타이머 프로세스가 1초마다 줄여 둔 값이다 */
+    if (record.locksec > 0) {
         unlocklocker(fd, id);
-        return sendmessage(sock, RESWRONGPASSWORD);
+        sprintf(seconds, "%d", record.locksec);
+        if (sendmessage(sock, RESLOCKED) == -1)
+            return -1;
+        return sendmessage(sock, seconds);
     }
 
-    /* 6. 성공: 잠금을 유지한 채 번호를 기억하고 내용물을 보낸다 */
+    if (!checkpassword(&record, password)) {
+        record.failcount++;
+
+        if (record.failcount >= MAXFAIL) {
+            /* MAXFAIL번째 실패: 잠금 시작. 횟수는 0으로 돌리고 남은 초를 LOCKOUTSEC으로 놓는다 */
+            record.failcount = 0;
+            record.locksec   = LOCKOUTSEC;
+            writelocker(fd, id, &record);
+            unlocklocker(fd, id);
+            /* 잠금을 푼 뒤에 타이머를 띄운다. 타이머는 자기 fd로 1초마다 locksec을 줄인다 (lockout.c) */
+            startlockout(sock, fd, id);
+            sprintf(seconds, "%d", LOCKOUTSEC);
+            if (sendmessage(sock, RESLOCKED) == -1)
+                return -1;
+            return sendmessage(sock, seconds);
+        }
+
+        /* 아직 여유가 있음: 횟수만 저장하고 남은 시도 횟수를 알려 준다 */
+        writelocker(fd, id, &record);
+        unlocklocker(fd, id);
+        sprintf(seconds, "%d", MAXFAIL - record.failcount);
+        if (sendmessage(sock, RESWRONGPASSWORD) == -1)
+            return -1;
+        return sendmessage(sock, seconds);
+    }
+
+    /* 6. 성공: 실패 횟수를 되돌리고(잠금을 쥔 상태라 바로 써도 된다), 잠금을 유지한 채 번호를 기억한다 */
+    if (record.failcount != 0) {
+        record.failcount = 0;
+        writelocker(fd, id, &record);
+    }
     *opened = id;
     if (sendmessage(sock, RESOK) == -1)
+        return -1;
+    if (sendmessage(sock, lockertypename(record.type)) == -1)
         return -1;
     return sendmessage(sock, record.content);
 }
@@ -156,7 +203,9 @@ int clientopen(int sock, int *opened)
     char number[MSGLEN];    /* 입력받은 사물함 번호 (문자열 그대로 보낸다) */
     char password[MSGLEN];   /* 입력받은 비밀번호 */
     char result[MSGLEN];     /* 서버가 보낸 결과 코드 (RES*) */
+    char typename[MSGLEN];   /* 성공 시 서버가 보낸 충전 종류 이름 */
     char content[MSGLEN];    /* 성공 시 서버가 보낸 현재 내용물 */
+    char extra[MSGLEN];      /* 비밀번호 틀림: 남은 시도 횟수 / 잠김: 남은 초 */
 
     /* 입력 받기 */
     printf("사물함 번호: ");
@@ -176,11 +225,13 @@ int clientopen(int sock, int *opened)
         return -1;
 
     if (strcmp(result, RESOK) == 0) {
-        /* 성공이면 내용물이 한 줄 더 온다 */
+        /* 성공이면 충전 종류와 내용물이 한 줄씩 더 온다 */
+        if (recvmessage(sock, typename, sizeof(typename)) == -1)
+            return -1;
         if (recvmessage(sock, content, sizeof(content)) == -1)
             return -1;
         *opened = atoi(number);
-        printf("%d번 사물함을 열었습니다.\n", *opened);
+        printf("%d번 사물함(%s)을 열었습니다.\n", *opened, typename);
         printf("현재 내용물: %s\n", content[0] == '\0' ? "(비어 있음)" : content);
     }
     else if (strcmp(result, RESBADID) == 0)
@@ -189,8 +240,18 @@ int clientopen(int sock, int *opened)
         printf("할당되지 않은 사물함입니다.\n");
     else if (strcmp(result, RESBUSY) == 0)
         printf("다른 사용자가 사용 중인 사물함입니다.\n");
-    else if (strcmp(result, RESWRONGPASSWORD) == 0)
-        printf("비밀번호가 틀렸습니다.\n");
+    else if (strcmp(result, RESWRONGPASSWORD) == 0) {
+        /* 남은 시도 횟수가 한 줄 더 온다 */
+        if (recvmessage(sock, extra, sizeof(extra)) == -1)
+            return -1;
+        printf("비밀번호가 틀렸습니다. (%s회 더 틀리면 %d초 동안 잠깁니다)\n", extra, LOCKOUTSEC);
+    }
+    else if (strcmp(result, RESLOCKED) == 0) {
+        /* 남은 잠금 초가 한 줄 더 온다 */
+        if (recvmessage(sock, extra, sizeof(extra)) == -1)
+            return -1;
+        printf("비밀번호 오류로 잠긴 사물함입니다. %s초 후 다시 시도하세요.\n", extra);
+    }
     else if (strcmp(result, RESALREADYOPEN) == 0)
         printf("이미 열어 둔 사물함이 있습니다. 먼저 닫아 주세요.\n");
     else

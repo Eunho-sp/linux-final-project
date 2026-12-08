@@ -98,6 +98,7 @@ void serve(int connfd)
         {
             r = serverclose(connfd,dbfd,&opened);
         }
+        else if(strcmp(req,REQCHANGEPW)==0) { r = serverchangepassword(connfd,dbfd,&opened); }   /* B: 비밀번호 변경 (password.c) */
         else if(strcmp(req,REQQUIT)==0)
         {
             break;

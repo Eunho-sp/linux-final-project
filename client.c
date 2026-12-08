@@ -71,6 +71,7 @@ int main()
             printf("\n===== %d번 사물함 열림 =====\n",opened);
             printf("1. 내용물 저장\n");
             printf("2. 사물함 닫기\n");
+            printf("3. 비밀번호 변경\n");   /* B: password.c */
             printf("0. 종료\n");
         }
         printf("번호 입력 : ");
@@ -131,6 +132,7 @@ int main()
             {
                 r = clientclose(clientfd,&opened);
             }
+            else if(strcmp(menu,"3")==0) { r = clientchangepassword(clientfd); }   /* B: 비밀번호 변경 (password.c) */
             else
             {
                 printf("없는 번호입니다.\n");
