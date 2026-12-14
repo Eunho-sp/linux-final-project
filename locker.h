@@ -34,7 +34,7 @@
  */
 struct locker {
     int  id;                          /* 사물함 번호, 1부터 시작 */
-    int  inuse;                      /* 0: 빈 칸, 1: 할당됨 */
+    int  inuse;                      /* 0: 빈 칸, 1: 사용 중. 물건 없이 닫으면 0으로 돌아간다 (반납) */
     int  type;                       /* TYPENORMAL / TYPEFAST. initdb가 앞 절반을 일반, 뒤 절반을 급속으로 정한다 */
     int  failcount;                  /* 비밀번호 연속 실패 횟수. 열기에 성공하면 0으로 돌아간다 */
     int  locksec;                    /* 남은 잠금 초. 0이면 잠기지 않음. lockout.c의 타이머 프로세스가 1초마다 줄인다 */
@@ -48,8 +48,8 @@ struct locker {
  * server.c의 요청 분기에서 strcmp로 비교한다.
  */
 #define REQLIST    "LIST"    /* 조회        (list.c)   */
-#define REQASSIGN  "ASSIGN"  /* 할당        (assign.c) */
-#define REQOPEN    "OPEN"    /* 열기        (access.c) */
+#define REQASSIGN  "ASSIGN"  /* 사물함 사용 (assign.c). 메뉴 이름은 "사용", 코드 이름은 처음 정한 assign 그대로 */
+#define REQOPEN    "OPEN"    /* 물건 찾기   (access.c). 메뉴 이름은 "찾기", 코드 이름은 open 그대로 */
 #define REQSAVE    "SAVE"    /* 내용물 저장 (access.c) */
 #define REQCLOSE   "CLOSE"   /* 닫기        (access.c) */
 #define REQCHANGEPW "CHANGEPW" /* 비밀번호 변경 (password.c). 연 상태에서만 */
@@ -60,15 +60,17 @@ struct locker {
  */
 #define RESOK             "OK"             /* 성공 */
 #define RESBADID          "BADID"          /* 사물함 번호가 범위 밖 */
-#define RESASSIGNED       "ASSIGNED"       /* 할당: 이미 할당된 칸 */
-#define RESEMPTY          "EMPTY"          /* 열기: 할당되지 않은 빈 칸 */
+#define RESASSIGNED       "ASSIGNED"       /* 사용: 이미 사용 중인 칸 (누가 쓰고 있거나, 지금 다른 사용자가 고른 칸) */
+#define RESEMPTY          "EMPTY"          /* 찾기: 아무도 쓰지 않는 빈 칸 */
 #define RESBUSY           "BUSY"           /* 열기: 다른 사용자가 사용 중 (잠금 실패) */
 #define RESWRONGPASSWORD  "WRONGPASSWORD"  /* 열기: 비밀번호 틀림 */
 #define RESNOTOPEN        "NOTOPEN"        /* 저장/닫기: 열어 둔 사물함이 없음 */
 #define RESALREADYOPEN    "ALREADYOPEN"    /* 열기: 이미 다른 칸을 열어 둔 상태 (가이드 8절) */
 #define RESTOOLONG        "TOOLONG"        /* 할당/변경: 비밀번호가 PASSWORDLEN보다 김 */
 #define RESLOCKED         "LOCKED"         /* 열기: 비밀번호 오류로 잠긴 칸. 이어서 남은 초가 문자열로 온다 */
-#define RESBADLENGTH      "BADLENGTH"      /* 할당: 비밀번호 자릿수가 서버 설정과 다름. 뒤에 자릿수를 이어서 보낸다 (A 추가) */
+#define RESBADLENGTH      "BADLENGTH"      /* 사용: 비밀번호 자릿수가 서버 설정과 다름. 뒤에 자릿수를 이어서 보낸다 (A 추가) */
+#define RESCANCELED       "CANCELED"       /* 사용/찾기/변경: 비밀번호 입력에서 엔터만 쳐서 취소함. 서버는 아무것도 바꾸지 않고 잠금을 푼다 (A 추가) */
+#define RESRETURNED       "RETURNED"       /* 닫기: 물건이 없어서 빈 칸으로 반납됨 (A 추가) */
 
 /* 여러 줄 응답(조회)의 마지막에 보내는 끝 표시 */
 #define RESEND  "END"
@@ -114,6 +116,10 @@ int serveropen(int sock, int fd, int *opened);
 int serversave(int sock, int fd, int *opened);
 int serverclose(int sock, int fd, int *opened);
 
+/* 열어 둔 칸을 닫는다. 물건이 없으면 빈 칸으로 반납한다. 반납했으면 1, 아니면 0 (A 추가)
+ * 메시지를 보내지 않으므로 클라이언트가 끊겼을 때 server.c도 부를 수 있다. */
+int closelocker(int fd, int *opened);
+
 /* 비밀번호 비교. 일치 1, 불일치 0 */
 int checkpassword(const struct locker *record, const char *password);
 
@@ -121,6 +127,9 @@ int checkpassword(const struct locker *record, const char *password);
 int clientopen(int sock, int *opened);
 int clientsave(int sock);
 int clientclose(int sock, int *opened);
+
+/* 물건 꺼내기: 내용물을 비우고 이어서 닫는다. 그러면 서버가 그 칸을 반납한다 (A 추가) */
+int clienttakeout(int sock, int *opened);
 
 /* ---------- password.c: 비밀번호 변경 (담당: B) ----------
  * 사물함을 연 상태에서만 허용한다. 열기에서 건 잠금을 그대로 쓴다.
@@ -143,12 +152,12 @@ int serverassign(int connfd, int dbfd, int *opened);
 
 /* 클라이언트 쪽 */
 int clientlist(int clientfd);
-int clientassign(int clientfd);
+int clientassign(int clientfd, int *opened);
 
 /* ---------- 추가 기능 (담당: A) ---------- */
 
-/* pwconfirm.c: 비밀번호를 두 번 입력받아 같으면 pw에 담는다. 성공 0, EOF -1 (클라이언트) */
-int confirmpassword(char *pw, int size);
+/* pwconfirm.c: len자리 비밀번호를 두 번 입력받아 같으면 pw에 담는다. 첫 입력에서 자릿수를 바로 검사한다. 성공 0, 취소(엔터만 침) 1, EOF -1 (클라이언트) */
+int confirmpassword(char *pw, int size, int len);
 
 /* pwlength.c: 서버를 열 때 비밀번호 자릿수를 입력받는다 / 돌려준다 / 검사한다(맞으면 0, 다르면 -1) */
 int setpwlength();

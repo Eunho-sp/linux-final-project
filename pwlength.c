@@ -40,7 +40,7 @@ int setpwlength()
 
     while(1)
     {
-        printf("비밀번호 자릿수 입력 (1~%d, 그냥 엔터 : %d자리) : ",PASSWORDLEN,DEFAULTPWLENGTH);
+        printf("비밀번호 자릿수 입력 (1~%d 중) : ",PASSWORDLEN);
 
         /* 입력이 끝났거나(Ctrl-D) 그냥 엔터를 쳤으면 기본 자릿수를 그대로 쓴다 */
         if(readline(buf,sizeof(buf))==-1 || strlen(buf)==0)

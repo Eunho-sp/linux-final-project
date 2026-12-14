@@ -60,11 +60,11 @@ int setlockernum(const char *path)
         if(old>0)
         {
             printf("기존 사물함 %d칸이 있습니다.\n",old);
-            printf("사물함 수 입력 (그냥 엔터 : 기존 것 유지) : ");
+            printf("사물함 수 입력: ");
         }
         else
         {
-            printf("사물함 수 입력 (그냥 엔터 : %d칸) : ",LOCKERCOUNT);
+            printf("사물함 수 입력 : ");
         }
 
         /* 입력이 끝났거나(Ctrl-D) 그냥 엔터를 친 경우 */

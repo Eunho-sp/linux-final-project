@@ -12,7 +12,7 @@
  *   클라이언트 -> 서버 : REQLIST
  *   서버 -> 클라이언트 : RESOK
  *                        "1번 사물함 : 빈 칸"
- *                        "2번 사물함 : 할당됨, 충전 62%"
+ *                        "2번 사물함 (일반충전) : 사용 중, 충전 62%"
  *                        ...                    (사물함마다 한 줄)
  *                        RESEND                 (끝 표시)
  *
@@ -59,12 +59,13 @@ int serverlist(int connfd,int dbfd,int *opened)
         /*
          * i번 칸에 쓰기 잠금을 시도한다.
          * 실패(-1)했다는 건 다른 사용자가 그 칸을 열어 두고 있다는 뜻이다.
+         * (물건을 넣거나 찾는 중, 또는 방금 그 칸을 골라 비밀번호를 정하는 중)
          * 기다리지 않고 바로 "사용 중" 이라고 표시한다.
          * 잠금을 못 얻은 칸은 레코드를 읽지 않으므로 충전 종류는 표시하지 않는다.
          */
         if(locklocker(dbfd,i)==-1)
         {
-            sprintf(msg,"%d번 사물함 : 사용 중 (다른 사용자가 열어 둠)",i);
+            sprintf(msg,"%d번 사물함 : 사용 중 ",i);
         }
         else
         {
@@ -79,7 +80,7 @@ int serverlist(int connfd,int dbfd,int *opened)
             /*
              * 충전 종류(일반충전/급속충전)도 같이 보여 준다.
              * lockertypename 은 레코드의 type 값을 이름 문자열로 바꿔 준다. (common.c)
-             * 할당받기 전에 어느 칸이 급속충전인지 알 수 있게 하기 위해서다.
+             * 사물함을 고르기 전에 어느 칸이 급속충전인지 알 수 있게 하기 위해서다.
              */
             if(rec.inuse==0)
             {
@@ -87,12 +88,16 @@ int serverlist(int connfd,int dbfd,int *opened)
             }
             else if(strlen(rec.content)==0)
             {
-                /* 할당만 받고 아직 물건을 넣지 않은 칸. 충전할 것이 없다 */
-                sprintf(msg,"%d번 사물함 (%s) : 할당됨",i,lockertypename(rec.type));
+                /*
+                 * 주인은 있는데 물건이 없는 칸. 충전할 것이 없다.
+                 * 물건 없이 닫으면 반납되므로 보통은 생기지 않는다.
+                 * (서버가 강제로 꺼져서 닫기 처리를 못 한 경우에만 남는다)
+                 */
+                sprintf(msg,"%d번 사물함 (%s) : 사용 중",i,lockertypename(rec.type));
             }
             else if(rec.charge>=CHARGEMAX)
             {
-                sprintf(msg,"%d번 사물함 (%s) : 할당됨, 충전 완료",i,lockertypename(rec.type));
+                sprintf(msg,"%d번 사물함 (%s) : 사용 중, 충전 완료",i,lockertypename(rec.type));
             }
             else
             {
@@ -100,7 +105,7 @@ int serverlist(int connfd,int dbfd,int *opened)
                  * 충전율은 충전 프로세스(charge.c)가 1초마다 파일에 올려 쓴다.
                  * 그래서 조회할 때마다 숫자가 올라가 있다. %% 는 % 글자 하나를 찍는다.
                  */
-                sprintf(msg,"%d번 사물함 (%s) : 할당됨, 충전 %d%%",i,lockertypename(rec.type),rec.charge);
+                sprintf(msg,"%d번 사물함 (%s) : 사용 중, 충전 %d%%",i,lockertypename(rec.type),rec.charge);
             }
         }
 

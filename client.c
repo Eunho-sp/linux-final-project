@@ -57,20 +57,24 @@ int main()
 
     while(1)
     {
-        /* 열어 둔 사물함이 있을 때와 없을 때 보여 주는 메뉴가 다르다 */
+        /*
+         * 열어 둔 사물함이 있을 때와 없을 때 보여 주는 메뉴가 다르다.
+         * 열린 메뉴는 "3. 물건 찾기" 로 열었을 때만 나온다.
+         * "2. 사물함 사용" 은 물건을 넣으면 스스로 닫고 돌아오기 때문이다. (assign.c)
+         */
         if(opened==0)
         {
             printf("\n===== 사물함 메뉴 =====\n");
             printf("1. 사물함 조회\n");
-            printf("2. 사물함 할당\n");
-            printf("3. 사물함 열기\n");
+            printf("2. 사물함 사용\n");
+            printf("3. 물건 찾기\n");
             printf("0. 종료\n");
         }
         else
         {
             printf("\n===== %d번 사물함 열림 =====\n",opened);
-            printf("1. 내용물 저장\n");
-            printf("2. 사물함 닫기\n");
+            printf("1. 물건 꺼내기\n");
+            printf("2. 그대로 닫기\n");
             printf("3. 비밀번호 변경\n");   /* B: password.c */
             printf("0. 종료\n");
         }
@@ -100,7 +104,10 @@ int main()
          * 기능을 추가하면 여기에 else if 한 줄을 추가한다.
          * 입력을 문자열로 받았으니 strcmp 로 비교한다.
          *
-         * &opened : 열기 함수가 이 변수에 번호를 적고, 닫기 함수가 0 으로 되돌린다.
+         * &opened : 사용 함수와 찾기(열기) 함수가 이 변수에 번호를 적고,
+         *           닫기 함수가 0 으로 되돌린다.
+         *           사용(2번)도 물건을 넣는 동안은 사물함이 열린 상태라서 주소를 넘긴다.
+         *           꺼내기(열린 메뉴 1번)는 꺼낸 뒤 닫기까지 하므로 역시 주소를 넘긴다.
          */
         r = 0;
         if(opened==0)
@@ -111,7 +118,7 @@ int main()
             }
             else if(strcmp(menu,"2")==0)
             {
-                r = clientassign(clientfd);
+                r = clientassign(clientfd,&opened);
             }
             else if(strcmp(menu,"3")==0)
             {
@@ -126,7 +133,7 @@ int main()
         {
             if(strcmp(menu,"1")==0)
             {
-                r = clientsave(clientfd);
+                r = clienttakeout(clientfd,&opened);
             }
             else if(strcmp(menu,"2")==0)
             {
