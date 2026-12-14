@@ -6,11 +6,11 @@
  *
  * 메시지 순서
  *   열기  : C -> S : REQOPEN, 번호, 비밀번호
- *           S -> C : RESOK + 충전 종류 + 내용물
+ *           S -> C : RESOK + 충전 종류 + 내용물 + 충전율
  *                  | RESWRONGPASSWORD + 남은 시도 횟수
  *                  | RESLOCKED + 남은 잠금 초
  *                  | RESBADID | RESEMPTY | RESBUSY | RESALREADYOPEN
- *   저장  : C -> S : REQSAVE, 내용물
+ *   저장  : C -> S : REQSAVE, 내용물, 충전율
  *           S -> C : RESOK | RESNOTOPEN
  *   닫기  : C -> S : REQCLOSE
  *           S -> C : RESOK | RESNOTOPEN
@@ -62,6 +62,7 @@ int checkpassword(const struct locker *record, const char *password)
  */
 int serveropen(int sock, int fd, int *opened)
 {
+    char          charge[MSGLEN];    /* 성공 시 보낼 충전율 문자열 */
     char          number[MSGLEN];   /* 번호는 문자열로 받아 atoi로 바꾼다 */
     char          password[MSGLEN];
     char          seconds[MSGLEN];  /* 남은 초 / 남은 시도 횟수를 문자열로 보낼 때 쓴다 */
@@ -142,7 +143,11 @@ int serveropen(int sock, int fd, int *opened)
         return -1;
     if (sendmessage(sock, lockertypename(record.type)) == -1)
         return -1;
-    return sendmessage(sock, record.content);
+    if (sendmessage(sock, record.content) == -1)
+        return -1;
+    /* 충전율도 문자열로 바꿔 보낸다. 열어 둔 동안은 충전 프로세스가 이 칸을 건너뛰므로 이 값에서 멈춰 있다 (charge.c) */
+    sprintf(charge, "%d", record.charge);
+    return sendmessage(sock, charge);
 }
 
 /*
@@ -153,10 +158,13 @@ int serveropen(int sock, int fd, int *opened)
 int serversave(int sock, int fd, int *opened)
 {
     char          content[MSGLEN];   /* 클라이언트가 보낸 새 내용물 */
+    char          charge[MSGLEN];    /* 클라이언트가 보낸 현재 충전율 (문자열) */
     struct locker record;             /* 파일에서 읽은 사물함 레코드 */
 
-    /* 내용물 받기 (열린 칸이 없어도 메시지 순서를 맞추기 위해 먼저 받는다) */
+    /* 내용물, 충전율 받기 (열린 칸이 없어도 메시지 순서를 맞추기 위해 먼저 받는다) */
     if (recvmessage(sock, content, sizeof(content)) == -1)
+        return -1;
+    if (recvmessage(sock, charge, sizeof(charge)) == -1)
         return -1;
 
     if (*opened == 0)
@@ -168,6 +176,11 @@ int serversave(int sock, int fd, int *opened)
 
     strncpy(record.content, content, CONTENTLEN);
     record.content[CONTENTLEN] = '\0';   /* strncpy는 길이가 꽉 차면 NULL을 안 붙이므로 직접 붙인다 */
+
+    /* 넣은 물건의 현재 충전율. 범위를 벗어난 값이면 0으로 둔다. 닫은 뒤부터 충전 프로세스가 올린다 (charge.c) */
+    record.charge = atoi(charge);
+    if (record.charge < 0 || record.charge > CHARGEMAX)
+        record.charge = 0;
 
     if (writelocker(fd, *opened, &record) == -1)
         return sendmessage(sock, RESNOTOPEN);
@@ -205,6 +218,7 @@ int clientopen(int sock, int *opened)
     char result[MSGLEN];     /* 서버가 보낸 결과 코드 (RES*) */
     char typename[MSGLEN];   /* 성공 시 서버가 보낸 충전 종류 이름 */
     char content[MSGLEN];    /* 성공 시 서버가 보낸 현재 내용물 */
+    char charge[MSGLEN];     /* 성공 시 서버가 보낸 충전율 */
     char extra[MSGLEN];      /* 비밀번호 틀림: 남은 시도 횟수 / 잠김: 남은 초 */
 
     /* 입력 받기 */
@@ -225,14 +239,18 @@ int clientopen(int sock, int *opened)
         return -1;
 
     if (strcmp(result, RESOK) == 0) {
-        /* 성공이면 충전 종류와 내용물이 한 줄씩 더 온다 */
+        /* 성공이면 충전 종류, 내용물, 충전율이 한 줄씩 더 온다 */
         if (recvmessage(sock, typename, sizeof(typename)) == -1)
             return -1;
         if (recvmessage(sock, content, sizeof(content)) == -1)
             return -1;
+        if (recvmessage(sock, charge, sizeof(charge)) == -1)
+            return -1;
         *opened = atoi(number);
         printf("%d번 사물함(%s)을 열었습니다.\n", *opened, typename);
         printf("현재 내용물: %s\n", content[0] == '\0' ? "(비어 있음)" : content);
+        if (content[0] != '\0')      /* 물건이 있을 때만 충전율을 보여 준다 */
+            printf("충전율: %s%%\n", charge);
     }
     else if (strcmp(result, RESBADID) == 0)
         printf("없는 사물함 번호입니다.\n");
@@ -267,15 +285,28 @@ int clientopen(int sock, int *opened)
 int clientsave(int sock)
 {
     char content[MSGLEN];
+    char charge[MSGLEN];     /* 넣는 물건의 현재 충전율 (문자열 그대로 보낸다) */
     char result[MSGLEN];
 
-    printf("저장할 내용물 (최대 %d자): ", CONTENTLEN);
+    printf("저장할 내용물 (최대 %d자, 그냥 엔터: 물건을 꺼냄): ", CONTENTLEN);
     if (readline(content, sizeof(content)) == -1)
         return -1;
 
-    /* 요청 보내기: REQSAVE, 내용물 */
+    /* 물건을 넣을 때만 현재 충전율을 묻는다. 꺼낼 때(빈 줄)는 0으로 보낸다 */
+    strcpy(charge, "0");
+    while (content[0] != '\0') {
+        printf("현재 충전율 (0~%d): ", CHARGEMAX);
+        if (readline(charge, sizeof(charge)) == -1)
+            return -1;
+        if (atoi(charge) >= 0 && atoi(charge) <= CHARGEMAX)
+            break;
+        printf("0 ~ %d 사이의 숫자를 입력해 주세요.\n", CHARGEMAX);
+    }
+
+    /* 요청 보내기: REQSAVE, 내용물, 충전율 */
     if (sendmessage(sock, REQSAVE) == -1)   return -1;
     if (sendmessage(sock, content) == -1)    return -1;
+    if (sendmessage(sock, charge) == -1)     return -1;
 
     /* 결과 받기 */
     if (recvmessage(sock, result, sizeof(result)) == -1)

@@ -12,7 +12,7 @@
  *   클라이언트 -> 서버 : REQLIST
  *   서버 -> 클라이언트 : RESOK
  *                        "1번 사물함 : 빈 칸"
- *                        "2번 사물함 : 할당됨"
+ *                        "2번 사물함 : 할당됨, 충전 62%"
  *                        ...                    (사물함마다 한 줄)
  *                        RESEND                 (끝 표시)
  *
@@ -81,13 +81,26 @@ int serverlist(int connfd,int dbfd,int *opened)
              * lockertypename 은 레코드의 type 값을 이름 문자열로 바꿔 준다. (common.c)
              * 할당받기 전에 어느 칸이 급속충전인지 알 수 있게 하기 위해서다.
              */
-            if(rec.inuse==1)
+            if(rec.inuse==0)
             {
+                sprintf(msg,"%d번 사물함 (%s) : 빈 칸",i,lockertypename(rec.type));
+            }
+            else if(strlen(rec.content)==0)
+            {
+                /* 할당만 받고 아직 물건을 넣지 않은 칸. 충전할 것이 없다 */
                 sprintf(msg,"%d번 사물함 (%s) : 할당됨",i,lockertypename(rec.type));
+            }
+            else if(rec.charge>=CHARGEMAX)
+            {
+                sprintf(msg,"%d번 사물함 (%s) : 할당됨, 충전 완료",i,lockertypename(rec.type));
             }
             else
             {
-                sprintf(msg,"%d번 사물함 (%s) : 빈 칸",i,lockertypename(rec.type));
+                /*
+                 * 충전율은 충전 프로세스(charge.c)가 1초마다 파일에 올려 쓴다.
+                 * 그래서 조회할 때마다 숫자가 올라가 있다. %% 는 % 글자 하나를 찍는다.
+                 */
+                sprintf(msg,"%d번 사물함 (%s) : 할당됨, 충전 %d%%",i,lockertypename(rec.type),rec.charge);
             }
         }
 

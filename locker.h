@@ -23,6 +23,9 @@
 #define LOCKOUTSEC  30    /* 비밀번호 오류로 잠기는 시간(초) */
 #define TYPENORMAL   0    /* 충전 종류: 일반 충전 */
 #define TYPEFAST     1    /* 충전 종류: 급속 충전 */
+#define CHARGEMAX    100  /* 충전율 최대값(%). 이 값이 되면 충전을 멈춘다 (charge.c, A 추가) */
+#define CHARGENORMAL 1    /* 일반 충전 칸이 1초에 오르는 충전율(%) */
+#define CHARGEFAST   2    /* 급속 충전 칸이 1초에 오르는 충전율(%) */
 
 /* ---------- 레코드 구조체 (가이드 5절) ----------
  * lockers.db 안에 이 구조체가 사물함 수만큼 연속으로 저장된다.
@@ -35,6 +38,7 @@ struct locker {
     int  type;                       /* TYPENORMAL / TYPEFAST. initdb가 앞 절반을 일반, 뒤 절반을 급속으로 정한다 */
     int  failcount;                  /* 비밀번호 연속 실패 횟수. 열기에 성공하면 0으로 돌아간다 */
     int  locksec;                    /* 남은 잠금 초. 0이면 잠기지 않음. lockout.c의 타이머 프로세스가 1초마다 줄인다 */
+    int  charge;                     /* 충전율 0~CHARGEMAX(%). 내용물을 저장할 때 정하고, charge.c의 충전 프로세스가 1초마다 올린다 (A 추가) */
     char password[PASSWORDLEN + 1];  /* 비밀번호 문자열 (+1은 NULL 문자 자리) */
     char content[CONTENTLEN + 1];    /* 내용물 문자열 */
 };
@@ -153,5 +157,8 @@ int checkpwlength(const char *pw);
 
 /* lockernum.c: 서버를 열 때 사물함 수를 입력받아 malloc으로 만들고 path 파일에 쓴다. 성공 0, 실패 -1 */
 int setlockernum(const char *path);
+
+/* charge.c: 충전 프로세스를 fork로 만든다. 1초마다 물건이 든 칸의 충전율을 올린다. 서버에서 성공 0, 실패 -1 */
+int startcharger(int listenfd);
 
 #endif /* LOCKERH */

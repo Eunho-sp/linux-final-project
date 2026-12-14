@@ -187,6 +187,17 @@ int main()
     /* 5. 연결 요청을 쌓아 둘 대기 큐를 만든다. 길이는 강의자료와 같이 5 */
     listen(listenfd,5);
 
+    /*
+     * 충전 프로세스를 만든다. (charge.c)
+     * bind 가 성공한 다음에 만들어야 한다.
+     * 먼저 만들면 bind 실패로 서버가 꺼졌을 때 충전 프로세스만 혼자 남는다.
+     */
+    if(startcharger(listenfd)==-1)
+    {
+        perror("fork");
+        exit(1);
+    }
+
     printf("[서버] 사물함 서버 시작 (비밀번호 %d자리)\n",getpwlength());
 
     while(1)

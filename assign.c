@@ -115,6 +115,7 @@ int serverassign(int connfd,int dbfd,int *opened)
     rec.inuse = 1;
     strcpy(rec.password,pw);
     strcpy(rec.content,"");
+    rec.charge = 0;    /* 아직 물건이 없으니 충전율은 0. 물건을 넣을 때(저장) 정해진다 */
 
     writelocker(dbfd,n,&rec);
 
