@@ -37,8 +37,9 @@
  */
 int serverchangepassword(int sock, int fd, int *opened)
 {
-    char          password[MSGLEN];   /* 클라이언트가 보낸 새 비밀번호 */
-    char          length[MSGLEN];     /* 비밀번호 자릿수를 문자열로 바꿔 담는다 */
+    /* password : 클라이언트가 보낸 새 비밀번호
+     * length   : 비밀번호 자릿수를 문자열로 바꿔 담는다 */
+    char password[MSGLEN], length[MSGLEN];
     struct locker record;
 
     if (*opened == 0)
@@ -95,9 +96,8 @@ int serverchangepassword(int sock, int fd, int *opened)
  */
 int clientchangepassword(int sock)
 {
-    char password[MSGLEN];   /* 새 비밀번호 */
-    char confirm[MSGLEN];    /* 확인용 재입력 */
-    char result[MSGLEN];
+    /* password : 새 비밀번호, confirm : 확인용 재입력, result : 서버가 보낸 응답 */
+    char password[MSGLEN], confirm[MSGLEN], result[MSGLEN];
     int  length;             /* 서버가 알려 준 비밀번호 자릿수 */
 
     /* 1단계: 요청 보내기 REQCHANGEPW -> RESOK + 자릿수 */

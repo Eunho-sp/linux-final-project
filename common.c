@@ -99,9 +99,9 @@ int writelocker(int fd, int id, const struct locker *locker)
 static void setlockrange(struct flock *lock, int id)
 {
     lock->l_whence = SEEK_SET;                            /* l_start의 기준: 파일 처음 */
-    lock->l_start  = (off_t)(id - 1) * sizeof(struct locker); /* 레코드 시작 위치 */
-    lock->l_len    = sizeof(struct locker);               /* 레코드 하나 크기만큼 */
-    lock->l_pid    = 0;
+    lock->l_start = (off_t)(id - 1) * sizeof(struct locker); /* 레코드 시작 위치 */
+    lock->l_len = sizeof(struct locker);               /* 레코드 하나 크기만큼 */
+    lock->l_pid = 0;
 }
 
 /*
@@ -169,9 +169,9 @@ int locklockerwait(int fd, int id)
  */
 static int resetlockouts(const char *path)
 {
-    int           fd;
-    int           id;
-    int           count;
+    int fd;
+    int id;
+    int count;
     struct locker locker;
 
     fd = open(path, O_RDWR);
@@ -187,7 +187,7 @@ static int resetlockouts(const char *path)
         if (locker.failcount == 0 && locker.locksec == 0)
             continue;                       /* 고칠 것이 없으면 쓰지 않는다 */
         locker.failcount = 0;
-        locker.locksec   = 0;
+        locker.locksec = 0;
         if (writelocker(fd, id, &locker) == -1) {
             close(fd);
             return -1;
@@ -210,8 +210,8 @@ static int resetlockouts(const char *path)
  */
 int initdb(const char *path, int count)
 {
-    int           fd;
-    int           id;
+    int fd;
+    int id;
     struct locker locker;
 
     fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
@@ -220,7 +220,7 @@ int initdb(const char *path, int count)
 
     for (id = 1; id <= count; id++) {
         memset(&locker, 0, sizeof(locker));   /* inuse=0, failcount=0, locksec=0, 문자열은 모두 빈 문자열 */
-        locker.id   = id;
+        locker.id = id;
         locker.type = (id <= count / 2) ? TYPENORMAL : TYPEFAST;
         if (write(fd, &locker, sizeof(locker)) != sizeof(locker)) {
             close(fd);

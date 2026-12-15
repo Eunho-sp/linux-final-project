@@ -40,8 +40,7 @@
  */
 int setlockernum(const char *path)
 {
-    int fd;
-    int n;
+    int fd, n;
     int old=0;    /* 전에 만든 파일의 사물함 수. 0 이면 파일이 없음 */
     char buf[MSGLEN];
     struct locker *ptr;    /* 동적 할당된 레코드 배열을 가리킬 포인터 */

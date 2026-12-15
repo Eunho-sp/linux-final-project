@@ -41,7 +41,7 @@
  */
 static void runtimer(int id)
 {
-    int           fd;
+    int fd;
     struct locker record;
 
     fd = open(DBFILE, O_RDWR);   /* 타이머 전용 fd */

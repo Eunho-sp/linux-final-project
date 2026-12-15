@@ -78,11 +78,11 @@ int checkpassword(const struct locker *record, const char *password)
  */
 int serveropen(int sock, int fd, int *opened)
 {
-    char          charge[MSGLEN];    /* 성공 시 보낼 충전율 문자열 */
-    char          number[MSGLEN];   /* 번호는 문자열로 받아 atoi로 바꾼다 */
-    char          password[MSGLEN];
-    char          seconds[MSGLEN];  /* 남은 초 / 남은 시도 횟수를 문자열로 보낼 때 쓴다 */
-    int           id;
+    char charge[MSGLEN];    /* 성공 시 보낼 충전율 문자열 */
+    char number[MSGLEN];   /* 번호는 문자열로 받아 atoi로 바꾼다 */
+    char password[MSGLEN];
+    char seconds[MSGLEN];  /* 남은 초 / 남은 시도 횟수를 문자열로 보낼 때 쓴다 */
+    int id;
     struct locker record;             /* 파일에서 읽은 사물함 레코드 */
 
     /* 1. 번호 받기 */
@@ -142,7 +142,7 @@ int serveropen(int sock, int fd, int *opened)
         if (record.failcount >= MAXFAIL) {
             /* MAXFAIL번째 실패: 잠금 시작. 횟수는 0으로 돌리고 남은 초를 LOCKOUTSEC으로 놓는다 */
             record.failcount = 0;
-            record.locksec   = LOCKOUTSEC;
+            record.locksec = LOCKOUTSEC;
             writelocker(fd, id, &record);
             unlocklocker(fd, id);
             /* 잠금을 푼 뒤에 타이머를 띄운다. 타이머는 자기 fd로 1초마다 locksec을 줄인다 (lockout.c) */
@@ -186,8 +186,8 @@ int serveropen(int sock, int fd, int *opened)
  */
 int serversave(int sock, int fd, int *opened)
 {
-    char          content[MSGLEN];   /* 클라이언트가 보낸 새 내용물 */
-    char          charge[MSGLEN];    /* 클라이언트가 보낸 현재 충전율 (문자열) */
+    char content[MSGLEN];   /* 클라이언트가 보낸 새 내용물 */
+    char charge[MSGLEN];    /* 클라이언트가 보낸 현재 충전율 (문자열) */
     struct locker record;             /* 파일에서 읽은 사물함 레코드 */
 
     /* 내용물, 충전율 받기 (열린 칸이 없어도 메시지 순서를 맞추기 위해 먼저 받는다) */
@@ -230,16 +230,16 @@ int serversave(int sock, int fd, int *opened)
  */
 int closelocker(int fd, int *opened)
 {
-    int           returned = 0;
+    int returned = 0;
     struct locker record;
 
     if (*opened == 0)
         return 0;
 
     if (readlocker(fd, *opened, &record) == 0 && record.content[0] == '\0') {
-        record.inuse       = 0;
-        record.failcount   = 0;
-        record.charge      = 0;
+        record.inuse = 0;
+        record.failcount = 0;
+        record.charge = 0;
         record.password[0] = '\0';
         if (writelocker(fd, *opened, &record) == 0)
             returned = 1;
@@ -277,21 +277,23 @@ int serverclose(int sock, int fd, int *opened)
  */
 int clientopen(int sock, int *opened)
 {
-    char number[MSGLEN];    /* 입력받은 사물함 번호 (문자열 그대로 보낸다) */
-    char password[MSGLEN];   /* 입력받은 비밀번호 */
-    char result[MSGLEN];     /* 서버가 보낸 결과 코드 (RES*) */
-    char typename[MSGLEN];   /* 성공 시 서버가 보낸 충전 종류 이름 */
-    char content[MSGLEN];    /* 성공 시 서버가 보낸 현재 내용물 */
-    char charge[MSGLEN];     /* 성공 시 서버가 보낸 충전율 */
-    char extra[MSGLEN];      /* 비밀번호 틀림: 남은 시도 횟수 / 잠김: 남은 초 */
+    /* number   : 입력받은 사물함 번호 (문자열 그대로 보낸다)
+     * password : 입력받은 비밀번호
+     * result   : 서버가 보낸 결과 코드 (RES로 시작하는 상수) */
+    char number[MSGLEN], password[MSGLEN], result[MSGLEN];
+    /* typename : 성공 시 서버가 보낸 충전 종류 이름
+     * content  : 성공 시 서버가 보낸 현재 내용물
+     * charge   : 성공 시 서버가 보낸 충전율
+     * extra    : 비밀번호 틀림이면 남은 시도 횟수, 잠김이면 남은 초 */
+    char typename[MSGLEN], content[MSGLEN], charge[MSGLEN], extra[MSGLEN];
 
     /* 번호만 먼저 입력받아 보낸다: REQOPEN, 번호 */
     printf("물건을 찾을 사물함 번호: ");
     if (readline(number, sizeof(number)) == -1)
         return -1;
 
-    if (sendmessage(sock, REQOPEN) == -1)   return -1;
-    if (sendmessage(sock, number) == -1)    return -1;
+    if (sendmessage(sock, REQOPEN) == -1) return -1;
+    if (sendmessage(sock, number) == -1) return -1;
 
     /* 이 번호에 찾을 물건이 있는지 결과 받기 */
     if (recvmessage(sock, result, sizeof(result)) == -1)
@@ -390,9 +392,9 @@ int clientsave(int sock)
     }
 
     /* 요청 보내기: REQSAVE, 내용물, 충전율 */
-    if (sendmessage(sock, REQSAVE) == -1)   return -1;
-    if (sendmessage(sock, content) == -1)    return -1;
-    if (sendmessage(sock, charge) == -1)     return -1;
+    if (sendmessage(sock, REQSAVE) == -1) return -1;
+    if (sendmessage(sock, content) == -1) return -1;
+    if (sendmessage(sock, charge) == -1) return -1;
 
     /* 결과 받기 */
     if (recvmessage(sock, result, sizeof(result)) == -1)
@@ -426,9 +428,9 @@ int clienttakeout(int sock, int *opened)
     char result[MSGLEN];
 
     /* 요청 보내기: REQSAVE, 빈 내용물, 충전율 0 */
-    if (sendmessage(sock, REQSAVE) == -1)   return -1;
-    if (sendmessage(sock, "") == -1)         return -1;
-    if (sendmessage(sock, "0") == -1)        return -1;
+    if (sendmessage(sock, REQSAVE) == -1) return -1;
+    if (sendmessage(sock, "") == -1) return -1;
+    if (sendmessage(sock, "0") == -1) return -1;
 
     if (recvmessage(sock, result, sizeof(result)) == -1)
         return -1;

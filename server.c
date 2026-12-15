@@ -36,9 +36,8 @@
  */
 void serve(int connfd)
 {
-    int dbfd;
+    int dbfd,r;
     int opened=0;    /* 이 클라이언트가 지금 열어 둔 사물함 번호. 0 이면 없음 */
-    int r;
     char req[MSGLEN];
 
     /*
@@ -133,8 +132,7 @@ void serve(int connfd)
 
 int main()
 {
-    int listenfd;
-    int connfd;
+    int listenfd, connfd;
     socklen_t clientlen;    /* accept 에 넘기는 주소 길이. 강의자료는 int 인데 요즘 gcc 는 경고가 나서 이 타입을 쓴다 */
     struct sockaddr_un serveraddr;
     struct sockaddr_un clientaddr;
